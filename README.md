@@ -1,20 +1,16 @@
 # Anime Drop Predictor
 
-**If a viewer drops a TV anime, how far into the series are they likely to get?** This project estimates that episode from a show's metadata and a viewer's public MyAnimeList (MAL) history or manual profile. The Flask dashboard shows how the estimate compares with recorded drops. Alongside the readout, viewers can explore the series and cast or reveal a synopsis of the predicted episode.
+Built by [@kaushikDacharya](https://github.com/kaushikDacharya) and [@proxydvoynik](https://github.com/proxydvoynik).
 
-For the manual *Death Note* example below, the deployed model estimates **episode 7.9 of 37**. The local data contains **69** viewers who dropped that title, with a **median of 15 episodes** watched. The estimate places this viewer earlier than the historical median. Estimating the probability that someone will drop a show would require a different target.
+If you end up dropping an anime, how many episodes will you watch first? Pick a show and enter your public MyAnimeList (MAL) username, or answer six questions about your viewing habits. The app estimates a stopping point and shows how it compares with where other viewers quit. It only learns from recorded drops, so it can't tell you how likely you are to finish the show.
 
-[Run locally](#run-locally) · [Data and features](#from-viewing-lists-to-training-rows) · [Model results](#model-selection-and-results) · [API and example](#api-reference) · [Reproduce the benchmark](#retraining-and-testing)
+## Run it locally
 
-## Run locally
-
-Use Python 3.14 and Git LFS from the repository root. The exported pipeline uses scikit-learn `1.9.0`, pinned in [requirements.txt](requirements.txt). The app requires no API keys or frontend build step.
+You'll need Python 3.14 and Git LFS. From the repo root, run `git lfs install` and `git lfs pull` to download the trained model. The requirements pin scikit-learn to `1.9.0`, the version used to train it.
 
 **PowerShell**
 
 ```powershell
-git lfs install
-git lfs pull
 py -3.14 -m venv venv
 & '.\venv\Scripts\python.exe' -m pip install -r requirements.txt
 & '.\venv\Scripts\python.exe' api.py
@@ -23,194 +19,66 @@ py -3.14 -m venv venv
 **Bash**
 
 ```bash
-git lfs install
-git lfs pull
 python3.14 -m venv venv
 source venv/bin/activate
 python -m pip install -r requirements.txt
 python api.py
 ```
 
-Open the [local dashboard](http://127.0.0.1:5000). Search for a title or select a poster, choose a public MAL username or configure a manual profile, then submit the prediction. The commands start Flask's development server.
+Open [http://127.0.0.1:5000](http://127.0.0.1:5000). Flask serves the HTML, CSS, and JavaScript directly. You don't need API keys or a frontend build step.
 
-| To use | Files needed locally |
+The CSVs aren't included in Git. You can make predictions with the downloaded model. For offline title search, put the local catalog at `data/processed/cleaned_anime.csv`. The drop chart uses `data/processed/training_v2.csv`, which you can rebuild with the commands below.
+
+## What you see in the app
+
+Search uses a built-in list of titles, the local catalog, and Kitsu. Once you pick a show, the dashboard loads its overview and cast from AniList. If MAL can't read your list, the app tells you why and uses a baseline profile.
+
+Alongside the predicted episode, you'll see a few facts about the inputs, like whether the series fits your usual length preference. The chart uses drops for that specific title when at least 15 viewers qualify. Otherwise it compares shows of similar length, or shows of any length if the episode count is unknown. You can also reveal a spoiler-blurred synopsis from Kitsu for the episode nearest your estimate.
+
+## How we built the dataset
+
+We started with **17,562 titles** in the corrected anime catalog and **1,048,575 viewing-list entries**. Of those entries, **37,217** were TV series marked as dropped. We used the number of episodes watched as the target, removed **6,353** entries with zero episodes watched, and set aside **5** where someone reported watching more episodes than the show had. That left **30,859 drops across 2,102 viewers and 2,655 titles**. [Data audit](reports/eda_summary.md)
+
+One easy mistake here is letting the answer slip into the profile. If someone dropped a show at episode 3, including it in their average drop episode would give the model a hint about the answer. The preparation script leaves each target entry out before calculating that viewer's habits from their other TV entries.
+
+Training and prediction call the same feature builder. It combines the show's score, episode count, year, and 22 genre flags with six viewer habits and a flag for whether the show's length fits the viewer. Missing scores stay missing until preprocessing. User and anime IDs are used to split the data and stay out of the model inputs. [Preparation code](src/data/prepare.py) · [Prediction code](src/models/predict.py)
+
+## How well does it work?
+
+We compared a median baseline, Ridge, Random Forest, Extra Trees, and several gradient boosting models. We ran five-fold cross-validation twice, first holding out entire viewers and then entire titles. The histogram gradient boosting model with absolute-error loss had the lowest mean absolute error (MAE) averaged across the two runs. All errors below are in episodes.
+
+| Held out | Baseline MAE | Model MAE | Model median absolute error |
+| --- | ---: | ---: | ---: |
+| Viewers | 8.434 | 6.920 | 1.909 |
+| Titles | 8.434 | 6.975 | 1.899 |
+
+We also tried six extra features. Counting genres helped on unseen viewers but made predictions worse on unseen titles. None of the additions improved average MAE by at least 0.001 episodes without hurting either split, so we kept the original inputs. The final pipeline was fit on all 30,859 rows. [Training code](src/models/train.py) · [Full comparison and experiments](reports/model_comparison.md) · [Model metadata](models/metadata.json)
+
+### Where it struggles
+
+- **Late drops are hard to predict.** On held-out titles, the model missed by 2.045 episodes on average when someone quit in episodes 1–3. For people who watched 13 or more episodes before quitting, that rose to 40.842.
+- **The lists have no timestamps.** Leaving the target show out fixes one source of leakage, but someone's other entries could still come from after they dropped it.
+
+## API
+
+| Route | What it does |
 | --- | --- |
-| Prediction and model telemetry | `models/drop_predictor.joblib` materialized by Git LFS, and `models/metadata.json` |
-| Offline archive search and historical title-name matching | `data/processed/cleaned_anime.csv`, a separate 7,097-title catalog |
-| Historical distribution chart | `data/processed/training_v2.csv`, generated by preparation or supplied locally |
-| Rebuild the training set | `data/raw/anime_2020_corrected.csv` and `data/raw/animelist.csv` |
+| `GET /` | Opens the dashboard. |
+| `GET /health` | Returns `{"status":"healthy"}`. |
+| `GET /search_anime` | Searches by `q` and returns matches in `data`. |
+| `POST /predict_user_anime` | Takes JSON with `anime_data` and an optional `mal_username` or `custom_user_features`. Returns the estimated episode, profile used, comparison chart data, and model metrics. |
+| `GET /model_info` | Returns the saved model settings, features, and validation scores. |
+| `GET /anime_details` | Looks up the synopsis, show details, and cast by `mal_id` or `title`. |
+| `GET /episode_preview` | Looks up an `episode` by `kitsu_id` or `title`, or by `mal_id` when the local catalog has a match. |
 
-The CSVs are Git-ignored. A checkout with the model can serve manual predictions before the data is prepared. Without the training CSV the API returns `null` for the historical distribution. Preparation generates the training set. The full dashboard and test suite also use the separately supplied search catalog.
+## Rebuild and test
 
-## Architecture
-
-```mermaid
-flowchart LR
-    raw["Corrected anime catalog + viewing lists"] --> prep["prepare.py · filter rows and build profiles"]
-    prep --> data["training_v2.csv"]
-    data --> train["train.py · grouped evaluation and refit"]
-    train --> model["Fitted pipeline + metadata"]
-    model --> infer["predict.py · estimate and bound the episode"]
-    data --> infer
-    web["Browser dashboard"] --> api["api.py · search, profile and details routes"]
-    api --> infer
-    api --> mal["MyAnimeList · viewer history"]
-    api --> kitsu["Kitsu · search and episode previews"]
-    api --> anilist["AniList · anime details and cast"]
-```
-
-The training and serving paths meet at `build_feature_row`. Preparation calls it once per retained interaction. Inference calls it once per request, then verifies the feature order against both the metadata and the fitted pipeline when loading the model. The model, metadata, and historical distributions load on demand and stay in memory. [Feature builder](src/data/prepare.py) · [Trainer](src/models/train.py) · [Inference](src/models/predict.py)
-
-## From viewing lists to training rows
-
-One training row represents one viewer who marked one TV series as dropped. The label, `target_drop_episode`, is the integer number of episodes the viewer recorded as watched. Preparation joins `anime_id` to the catalog's `MAL_ID`, validates a many-to-one join, and rejects duplicate viewer–title pairs. The corrected catalog has episode counts for every title. [Historical data audit](reports/eda_summary.md)
-
-| Stage | Recorded count |
-| --- | ---: |
-| Titles in the corrected catalog | 17,562 |
-| Interactions across all statuses | 1,048,575 |
-| Interactions marked dropped (`watching_status == 4`) | 40,305 |
-| Non-TV drops excluded | 3,088 |
-| TV drops before progress checks | 37,217 |
-| Pre-viewing drops excluded (`watched_episodes == 0`) | 6,353 |
-| Drops above the recorded episode count quarantined | 5 |
-| **Valid training rows** | **30,859** |
-
-The final cohort spans **2,102 viewers and 2,655 titles**. Its median drop is episode **3**, its 95th percentile is **26**, and the latest valid drop is **905**. The upper bound follows each show's length, so a valid late drop in a long series survives cleaning. Preparation writes quarantined rows to `data/audit/training_v2_quarantine.csv` and records counts, rules, and SHA-256 hashes of both inputs and the prepared CSV in `data/audit/training_v2_cohort.json`. [Cohort and target distribution](reports/model_comparison.md#cohort)
-
-### Viewer history without the target interaction
-
-The label uses only dropped shows, but profile construction draws on **734,172 TV history entries across all statuses**. For each training example, leave-one-out aggregation subtracts that row's contribution from the viewer's totals *before* calculating the profile. Otherwise, a viewer's recorded stopping point would help predict itself. During MAL inference, the app filters the returned list to TV, deduplicates by title, and excludes the requested title when its MAL ID is known.
-
-| Profile input | How a TV history becomes a feature |
-| --- | --- |
-| `user_history_size` | Count other entries and bucket as fewer than 10, 10–50 inclusive, or above 50. |
-| `user_completion_rate` | Fraction of entries marked completed. Above 70% is high, above 30% through 70% is medium, and the remainder is low. |
-| `user_avr_drop_ep` | Average watched episodes across valid drops. Up to 3 is early, above 3 through 13 is midway, and above 13 is late. |
-| `drops_slow_start` | Set to 1 when more than 30% of valid drops occurred by episode 3. |
-| `length_tolerance` | Maximum valid progress on watching or completed titles. Up to 16 episodes is short, above 16 through 50 is medium, and above 50 is long. |
-| `status_preference` | Among shows with known airing status, a share above 20% still airing gives `ongoing`. A smaller or equal share gives `completed`. |
-
-A viewer with no valid prior drops has unknown drop timing and slow-start behavior. Manual profiles supply these same six fields directly. A failed public-list lookup uses the baseline profile and sends the reason to the dashboard.
-
-### Shared model inputs
-
-The pipeline consumes **32 columns**. Three describe the series (`score`, `episode_count`, `airing_year`), 22 encode genres, six describe the viewer, and `length_fit` indicates whether the series fits that viewer's length tolerance. Short and medium tolerances use the same 16- and 50-episode boundaries as profile construction. Long tolerance has no upper bound.
-
-The builder accepts genre names as a comma-separated string, a list of strings, or a list of name objects. For example, `Science Fiction` and `Sci-Fi` activate the same flag. If no genre is recognized, the whole genre vector stays missing. Unknown scores also stay `NaN` through feature construction. Fold-local preprocessing imputes numeric medians with missingness indicators and one-hot encodes categorical profile fields with an explicit missing category. IDs remain available for grouping and historical lookup. The estimator sees neither those IDs nor catalog engagement counts whose timing and availability differ across sources. [Ordered schema and genre vocabulary](models/metadata.json)
-
-## Model selection and results
-
-Every candidate faces two five-fold `GroupKFold` evaluations. Grouping by `user_id` tests transfer to unseen viewers. Grouping separately by `anime_id` tests transfer to unseen shows. Each fold fits its own preprocessing and estimator. Metrics pool out-of-fold predictions in **episodes**. Selection minimizes the equally weighted mean of the two overall mean absolute errors (MAEs), using early- and mid-drop bucket MAE to break a tie.
-
-| Candidate | Unseen-viewer MAE | Unseen-title MAE |
-| --- | ---: | ---: |
-| Dummy median | 8.434 | 8.434 |
-| Ridge, raw target | 7.985 | 8.000 |
-| Ridge, log1p target | 9.203 | 9.821 |
-| Random Forest, log1p target | 7.014 | 7.180 |
-| Extra Trees, log1p target | 7.038 | 7.273 |
-| **HistGB absolute** | **6.920** | **6.975** |
-| HistGB squared, log1p target | 7.001 | 7.121 |
-| HistGB absolute, tuned | 6.931 | 6.975 |
-| HistGB squared, log1p target, tuned | 6.975 | 7.096 |
-
-The winner is a `HistGradientBoostingRegressor` trained on episode counts with absolute-error loss, 140 iterations, learning rate 0.1, and early stopping disabled. The trainer refits it on all 30,859 rows and exports preprocessing and regression together. The dashboard reads the model name and split-averaged metrics from metadata, displaying **6.95 episodes MAE** and **1.90 episodes median absolute error**. [Settings and full-precision metrics](models/metadata.json)
-
-| Winner on held-out groups | Median absolute error | RMSE | MAE for drops at 1–3 | MAE for drops at 4–12 | MAE for drops at 13+ |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Unseen viewers | 1.909 | 29.006 | 2.055 | 3.837 | 40.189 |
-| Unseen titles | 1.899 | 29.251 | 2.045 | 3.806 | 40.842 |
-
-**Late drops account for much larger errors.** Among the 3,400 observed drops at episode 13 or later, the title-fold median signed error was **−13.147 episodes** (prediction minus observation). Episode count also ranked first in a held-out permutation check. Shuffling it raised MAE by **5.256 episodes** on a sample of 3,000 rows from the first title fold. This measures sensitivity on that sample. The dashboard's per-request reasons describe the supplied inputs separately. [Error analysis and feature importance](reports/model_comparison.md#error-analysis-and-sparse-inputs)
-
-### Feature ablation
-
-The trainer tested six features available at serving time using the same rows, folds, and winning estimator. To qualify, an addition had to reduce average MAE by at least **0.001 episodes** without increasing either split's MAE at full precision.
-
-| Addition to the shared inputs | Unseen-viewer MAE | Unseen-title MAE |
-| --- | ---: | ---: |
-| Original features | 6.9197 | 6.9750 |
-| `cour_count`, `is_long_running`, `log_episode_count`, or `score_missing_flag` individually | 6.9197 | 6.9750 |
-| `cour_count` and `is_long_running` together | 6.9197 | 6.9750 |
-| `genre_count` | 6.9093 | 7.0210 |
-| `short_run_slow_start` | 6.9354 | 6.9796 |
-| All six together | 6.9437 | 6.9838 |
-
-Genre count improved transfer to new viewers but worsened transfer to new shows. None of the additions met the keep rule. The deployed schema retains the original features. [Full ablation results](reports/model_comparison.md#feature-ablation)
-
-## Dashboard and request flow
-
-Flask serves vanilla HTML, CSS, and JavaScript. On wide screens, Analysis Parameters and Model Telemetry occupy the left column, Prediction Readout the center, and About the Anime the right. Below 1200px the anime panel moves underneath, and below 900px the dashboard stacks vertically. The ink, cream, and crimson palette carries through to the chart, with text labels for the viewer's estimate and crowd median. The manual-profile dialog supports keyboard navigation and Escape. [HTML](web/index.html) · [CSS](web/style.css) · [Client behavior](web/app.js)
-
-1. **Select a title.** Search combines a curated index, live Kitsu results, English title aliases, and a local archive. The client independently requests an AniList overview, studio and season facts, non-spoiler tags, and cast with Japanese voice actors.
-2. **Request an estimate.** The API builds a manual or MAL profile and passes the selection through the shared feature builder and fitted pipeline. Inference bounds the estimate to at least episode 1 and to the series length when known, rounds to one decimal, and assigns a drop bucket. The response identifies the profile used.
-3. **Compare with observed viewers.** An inline SVG histogram uses title history when at least 15 distinct droppers qualify. Otherwise it uses series of similar length (1–13, 14–26, 27–60, or 61+ episodes), then an all-length cohort if necessary. Each viewer contributes at most one observation per comparison group. The percentile counts observed drops at or before the estimate. A tail bin keeps late drops visible on long shows.
-4. **Read the context.** The factor list describes length fit, viewer habits, and available title metadata. The episode preview fetches the nearest whole episode from Kitsu and keeps its synopsis blurred until revealed. The browser requests both enrichment panels separately from prediction. Provider lookups for those panels use six-second timeouts and cache successes and failures in memory.
-
-## API reference
-
-| Endpoint | Request | Response |
-| --- | --- | --- |
-| `GET /` | None | Dashboard HTML |
-| `GET /health` | None | `{"status":"healthy"}` |
-| `GET /model_info` | None | Deployed model metadata, including schema, selection settings, and validation metrics |
-| `GET /search_anime` | Query `q` | `data` array of title matches with identifiers and available metadata |
-| `POST /predict_user_anime` | JSON `anime_data`, optionally `custom_user_features` or `mal_username` | Episode estimate, bucket, series length, profile source and warnings, historical distribution, reasons, and model metrics |
-| `GET /anime_details` | `mal_id` or `title` | AniList synopsis, facts, tags in `background`, and cast |
-| `GET /episode_preview` | Positive integer `episode` with `kitsu_id` or `title`. A locally known `mal_id` can supply the title. | Episode title, air date, synopsis, and `available` flag |
-
-**Manual prediction example.** With the server running, execute this in the project Python environment. The inputs follow the manual-profile API test. [Flask handlers](api.py) · [Request contract tests](tests/test_api.py)
-
-```python
-import requests
-
-response = requests.post(
-    "http://127.0.0.1:5000/predict_user_anime",
-    json={
-        "anime_data": {
-            "mal_id": 1535, "episodes": 37, "year": 2006, "score": 8.63,
-            "genres": ["Mystery", "Supernatural"],
-        },
-        "custom_user_features": {
-            "user_history_size": "10-50", "user_completion_rate": "medium",
-            "user_avr_drop_ep": "midway", "drops_slow_start": 1,
-            "length_tolerance": "long", "status_preference": "completed",
-        },
-    },
-)
-response.raise_for_status()
-result = response.json()
-print(result["predicted_drop_episode"], result["drop_bucket"], result["profile_source"])
-# 7.9 4-12 Manual Configuration
-```
-
-For a public list, replace `custom_user_features` with `mal_username`. A nonempty manual profile takes precedence if both are supplied. A failed MAL lookup returns an estimate with `profile_fallback: true` and a human-readable `profile_warning`. An invalid request body returns HTTP 400. An unavailable predictor returns HTTP 503. The health route serves as a liveness check independently of model loading.
-
-## Retraining and testing
-
-With the raw CSVs in place, run these commands from the repository root in the activated environment. On PowerShell without activation, use `& '.\venv\Scripts\python.exe'` in place of `python`.
+To retrain, put `anime_2020_corrected.csv` and `animelist.csv` in `data/raw/`. Run these from the repo root with the virtual environment active. On PowerShell you can also use `& '.\venv\Scripts\python.exe'` in place of `python`.
 
 ```bash
 python -m src.data.prepare
 python -m src.models.train
-python -m src.models.train --ablation
+python -m src.models.train --ablation  # Optional extra-feature comparison
 ```
 
-Preparation writes the dataset and audit files. Training verifies the prepared CSV against its recorded hash, benchmarks all candidates, and writes the winning pipeline, metadata, and comparison report. The separate ablation command checks that the archived baseline is reproducible before appending its comparisons. See the [historical input audit](reports/eda_summary.md) and [reproducible benchmark](reports/model_comparison.md).
-
-To verify an existing checkout, run the checks below with both processed CSVs and the materialized model in place.
-
-```bash
-python -m pytest tests/
-node --check web/app.js
-```
-
-The Node command is an optional syntax check. The [pipeline tests](tests/test_pipeline.py) change a target row's watched count to verify that its own features stay identical. They also check target bounds, missing values, artifact schema, prediction clipping, and distinct-viewer counts in the chart. The [API tests](tests/test_api.py) exercise Flask's test client, use the deployed pipeline for manual predictions, and mock upstream responses to check public-list fallback, caching, unavailable details, and episode lookups.
-
-## Limits of interpretation
-
-- **Population.** Benchmarks cover recorded post-viewing drops on TV series. A prediction for someone who finishes the show, drops before watching, or chooses a different media format falls outside that labeled cohort.
-- **Time.** The interaction file lacks timestamps. Leave-one-out removes the target interaction, but other entries and the catalog score can reflect information recorded later. A prospective evaluation would need time-aligned histories and catalog snapshots.
-- **Generalization.** The same grouped folds guide selection and supply the reported scores. Each evaluation holds out one kind of entity. Viewers can appear on both sides of a title split, and their profiles can include other held-out titles.
-- **Sparse inputs.** Only eight validation rows have fewer than ten other TV entries. Manual-profile predictions demonstrate that the pipeline handles those inputs, with limited evidence for their accuracy. Masking genres on the unseen-title folds raised MAE from **6.975** to **7.136**. [Validation diagnostics](reports/model_comparison.md#error-analysis-and-sparse-inputs)
+With both processed CSVs and the trained model in place, run `python -m pytest tests/`. The tests cover the Flask routes, failed profile lookups, feature calculations, and predictions from the saved model.
