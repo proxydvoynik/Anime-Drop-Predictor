@@ -7,135 +7,332 @@
   <link rel="stylesheet" href="style.css" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800;900&amp;family=IBM+Plex+Mono:wght@400;500;600&amp;family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
 </head>
 <body>
-  
-  <!-- Interactive Particle Canvas -->
-  <canvas id="bg-canvas" class="bg-canvas"></canvas>
 
-  <!-- Animated Background -->
-  <div id="dynamic-bg" class="dynamic-bg"></div>
-  <div class="bg-overlay"></div>
-  <div class="bg-orbs" aria-hidden="true">
-    <div class="orb orb-1"></div>
-    <div class="orb orb-2"></div>
-    <div class="orb orb-3"></div>
-    <div class="orb orb-4"></div>
-    <div class="orb orb-5"></div>
-  </div>
+  <!-- Subtle dark gradient behind panels so text stays readable -->
+  <div class="bg-backdrop-gradient" aria-hidden="true"></div>
 
-  <!-- Prediction Loading Overlay -->
+  <!-- Loading State Indicator -->
   <div id="loading-overlay" class="loading-overlay hidden">
-    <div class="loading-content">
-      <div class="loading-rings">
-        <div class="ring ring-outer"></div>
-        <div class="ring ring-middle"></div>
-        <div class="ring ring-inner"></div>
-      </div>
-      <p class="loading-text" id="loading-text">Analyzing viewing patterns...</p>
-      <div class="loading-bar-track">
-        <div class="loading-bar-fill" id="loading-bar-fill"></div>
-      </div>
+    <div class="loading-box">
+      <div class="loading-spinner"></div>
+      <p class="loading-text" id="loading-text">Calculating drop episode...</p>
     </div>
   </div>
 
   <main class="app-container">
     <header class="app-header">
-      <div class="logo">
-        <span class="logo-icon">▲</span> Drop Predictor
+      <div class="header-title-row">
+        <h1 class="app-title">Anime Drop <em>Predictor</em></h1>
       </div>
-      <p class="subtitle">AI-powered analytics for anime completion probability</p>
+      <p class="app-subtitle">Estimate your drop episode from a title and your viewing history.</p>
     </header>
 
     <div class="content-grid">
-      <section class="input-section glass-panel">
-        <h2 class="section-title">Analysis Parameters</h2>
-        
-        <form id="predict-form" class="input-form">
-          
-          <div class="input-group">
-            <label for="anime-search">Anime Title</label>
-            <div class="search-wrapper">
-              <input type="text" id="anime-search" placeholder="e.g. Death Note, Attack on Titan" autocomplete="off" required />
-              <div id="search-spinner" class="spinner hidden"></div>
-              <ul id="search-results" class="search-results hidden"></ul>
-            </div>
-          </div>
-          
-          <div id="selected-anime-preview" class="selected-anime-preview hidden">
-            <img id="preview-poster" src="" alt="Poster" />
-            <div class="preview-info">
-              <div id="preview-title" class="preview-title"></div>
-              <div class="preview-meta">
-                <span id="preview-year"></span> • 
-                <span id="preview-episodes"></span> Episodes
+      <div class="parameters-column">
+        <section class="panel left-panel">
+          <h2 class="panel-title">Analysis Parameters</h2>
+
+          <form id="predict-form" class="form-layout">
+
+            <!-- Anime Search -->
+            <div class="form-group">
+              <label for="anime-search">Anime Title</label>
+              <div class="search-input-wrap">
+                <input type="text" id="anime-search" placeholder="Search anime title..." autocomplete="off" required />
+                <div id="search-spinner" class="spinner hidden"></div>
+                <ul id="search-results" class="search-results hidden"></ul>
               </div>
-              <div id="preview-loading-badge" class="preview-loading-badge hidden">
-                <span class="badge-dot"></span> Fetching artwork...
-              </div>
-            </div>
-            <button type="button" id="clear-selection" class="clear-btn">✕</button>
-          </div>
 
-          <div class="input-group">
-            <label for="mal-username">MyAnimeList Username</label>
-            <input type="text" id="mal-username" placeholder="e.g. iitjeeair001" required />
-            <p class="help-text">Used to personalize drop probability based on your viewing habits.</p>
-          </div>
-
-          <button type="submit" id="predict-btn" class="primary-btn" disabled>
-            <span class="btn-text">Run Prediction Analysis</span>
-            <span class="btn-loader hidden"></span>
-          </button>
-        </form>
-
-        <div id="error-message" class="error-message hidden"></div>
-      </section>
-
-      <section class="result-section">
-        <div id="empty-state" class="empty-state glass-panel">
-          <div class="empty-icon">◓</div>
-          <h3>Awaiting Parameters</h3>
-          <p>Select an anime and provide a MAL username to view the personalized prediction.</p>
-        </div>
-
-        <div id="result-display" class="result-display hidden">
-          <div class="prediction-card glass-panel highlight-border">
-            <div class="pred-header">Predicted Drop Episode</div>
-            <div class="pred-value-container">
-              <span id="pred-episode" class="pred-value">--</span>
-              <span class="pred-divider">/</span>
-              <span id="total-episodes" class="pred-total">--</span>
-            </div>
-            <div class="risk-bar-container">
-              <div id="risk-bar" class="risk-bar"></div>
-            </div>
-            <div id="risk-label" class="risk-label">Analyzing risk...</div>
-          </div>
-
-          <div class="details-card glass-panel">
-            <div class="details-header">
-              <img id="detail-poster" src="" alt="Anime Poster" class="detail-poster" />
-              <div class="detail-title-block">
-                <h3 id="detail-title"></h3>
-                <div class="detail-tags" id="detail-tags"></div>
-                <div class="detail-score">
-                  <span class="star">★</span> <span id="detail-score-val"></span>
+              <!-- Quick Select: Single row of equal-size thumbnails (64px wide, 2:3 ratio) -->
+              <div class="quick-select-section">
+                <span class="field-label-small">Quick Select</span>
+                <div class="quick-thumbnails-row">
+                  <button type="button" class="quick-thumb-btn" data-title="The Tatami Galaxy" data-mal-id="7785">
+                    <img src="https://media.kitsu.app/anime/5122/poster_image/medium-54878f1d685751f1e02cd570198ba517.jpeg" alt="" />
+                    <span class="thumb-title">Tatami Galaxy</span>
+                  </button>
+                  <button type="button" class="quick-thumb-btn" data-title="Frieren" data-mal-id="52991">
+                    <img src="https://media.kitsu.app/anime/46474/poster_image/medium-23e1293e41a0b54b6621eb589c3f0d62.jpeg" alt="" />
+                    <span class="thumb-title">Frieren</span>
+                  </button>
+                  <button type="button" class="quick-thumb-btn" data-title="Death Note" data-mal-id="1535">
+                    <img src="https://cdn.myanimelist.net/images/anime/9/9453l.jpg" alt="" />
+                    <span class="thumb-title">Death Note</span>
+                  </button>
+                  <button type="button" class="quick-thumb-btn" data-title="Attack on Titan" data-mal-id="16498">
+                    <img src="https://cdn.myanimelist.net/images/anime/10/47347l.jpg" alt="" />
+                    <span class="thumb-title">Attack on Titan</span>
+                  </button>
+                  <button type="button" class="quick-thumb-btn" data-title="Cyberpunk: Edgerunners" data-mal-id="42310">
+                    <img src="https://cdn.myanimelist.net/images/anime/1818/126435l.jpg" alt="" />
+                    <span class="thumb-title">Cyberpunk</span>
+                  </button>
                 </div>
               </div>
             </div>
-            <div class="detail-synopsis">
-              <h4>Synopsis</h4>
-              <p id="detail-synopsis-text"></p>
+
+            <!-- Selected Anime Card -->
+            <div id="selected-anime-preview" class="selected-card hidden">
+              <img id="preview-poster" src="" alt="Poster" class="selected-poster" />
+              <div class="selected-meta">
+                <div class="selected-header-row">
+                  <div id="preview-title" class="selected-title" title=""></div>
+                  <button type="button" id="clear-selection" class="btn-clear" title="Clear selection">&times;</button>
+                </div>
+                <div class="selected-subtext">
+                  <span id="preview-year">2023</span> &bull;
+                  <span id="preview-episodes">12</span> Episodes &bull;
+                  Score: <span id="preview-score">8.6</span>
+                </div>
+                <div class="selected-tags" id="preview-tags"></div>
+                <div id="dataset-status-badge" class="badge-status">
+                  <span id="dataset-badge-text">SIGNAL: ARCHIVE</span>
+                </div>
+              </div>
             </div>
+
+            <!-- Profile Toggle: Simple Two-Option Segmented Control -->
+            <div class="form-group">
+              <label>Viewer Profile Source</label>
+              <div class="segmented-control">
+                <button type="button" id="tab-mal" class="segment-btn active" aria-pressed="true">MyAnimeList Profile</button>
+                <button type="button" id="tab-quiz" class="segment-btn" aria-pressed="false">Manual Configuration</button>
+              </div>
+            </div>
+
+            <!-- MAL Input -->
+            <div id="mal-input-section" class="form-section">
+              <div class="form-group">
+                <label for="mal-username">MyAnimeList Username</label>
+                <input type="text" id="mal-username" placeholder="e.g. Xinil" />
+                <p class="field-help">Uses your public anime list to build a viewer profile.</p>
+              </div>
+            </div>
+
+            <!-- Manual Configuration -->
+            <div id="quiz-input-section" class="form-section hidden">
+              <!-- Plain Text Presets -->
+              <div class="form-group">
+                <span class="field-label-small">Preset Persona</span>
+                <div class="presets-row">
+                  <button type="button" class="preset-btn active" data-preset="balanced">Balanced</button>
+                  <button type="button" class="preset-btn" data-preset="early">3-Ep Rule</button>
+                  <button type="button" class="preset-btn" data-preset="binge">Completionist</button>
+                  <button type="button" class="preset-btn" data-preset="critical">Harsh Critic</button>
+                </div>
+              </div>
+
+              <!-- Profile Summary Box -->
+              <div class="profile-summary-box">
+                <div class="profile-info-text">
+                  <div class="profile-name" id="persona-summary-title">Moderate History Profile</div>
+                  <div class="profile-traits" id="persona-summary-traits">Moderate History | Balanced Completion | Mid-Season</div>
+                </div>
+                <button type="button" id="open-quiz-btn" class="btn-secondary-small">Edit</button>
+              </div>
+            </div>
+
+            <!-- Solid CTA Button -->
+            <button type="submit" id="predict-btn" class="btn-primary" disabled>
+              <span class="btn-text">Calculate Drop Episode</span>
+            </button>
+          </form>
+
+          <div id="error-message" role="alert" class="error-box hidden"></div>
+        </section>
+
+        <section class="panel telemetry" aria-labelledby="telemetry-heading">
+          <h2 id="telemetry-heading" class="panel-title">Model Telemetry</h2>
+          <dl class="stats-grid">
+            <div><dt>Active model</dt><dd id="model-name">Loading…</dd></div>
+            <div><dt><abbr title="Mean absolute error in episodes">MAE</abbr></dt><dd id="model-mae">—</dd></div>
+            <div><dt><abbr title="Median absolute error in episodes">Median AE</abbr></dt><dd id="model-median-ae">—</dd></div>
+          </dl>
+        </section>
+      </div>
+
+      <section class="panel right-panel">
+
+        <h2 class="panel-title">Prediction Readout</h2>
+        <div id="empty-state" class="empty-state">
+          <div class="cassette" aria-hidden="true"><div class="tape-label"></div><div class="spool-window"><i></i><b></b><i></i></div><div class="tape-foot"></div></div>
+          <h3>Deck standby</h3>
+          <p class="empty-text">Select a title and run a prediction to cue the readout.</p>
+        </div>
+
+        <!-- Result Display -->
+        <div id="result-display" class="result-display hidden">
+          <p id="profile-warning" class="profile-warning hidden" role="status"></p>
+
+          <!-- Prediction Hero -->
+          <div class="result-hero">
+            <span class="hero-label">Estimated Drop Episode</span>
+            <div class="hero-number-wrap">
+              <span id="pred-episode" class="hero-number-accent">--</span>
+              <span class="hero-number-divider">/</span>
+              <span id="total-episodes" class="hero-number-total">--</span>
+            </div>
+
+            <!-- Row of Equal Tiles (One per Episode) -->
+            <div class="tiles-section">
+              <div class="tiles-label-row">
+                <span class="field-label-small">Episode Progression</span>
+                <span id="risk-label" class="tiles-status">--</span>
+              </div>
+              <div id="episode-tiles-grid" class="episode-tiles-row"></div>
+            </div>
+
+            <div class="profile-source-line">
+              Profile: <span id="profile-source-badge">MyAnimeList Profile</span>
+            </div>
+          </div>
+
+          <section class="readout-card" aria-labelledby="distribution-heading">
+            <h3 id="distribution-heading">Where Viewers Drop</h3>
+            <figure class="drop-figure">
+              <div id="drop-legend" class="drop-legend hidden">
+                <span id="drop-legend-user" class="drop-legend-user"></span>
+                <span id="drop-legend-median" class="drop-legend-median"></span>
+              </div>
+              <svg id="drop-chart" class="drop-chart" role="img" aria-labelledby="drop-chart-title" aria-describedby="drop-chart-description"></svg>
+              <figcaption>
+                <span id="drop-source"></span>
+                <span id="drop-percentile"></span>
+                <span id="drop-range-note"></span>
+              </figcaption>
+            </figure>
+          </section>
+
+          <section class="readout-card" aria-labelledby="reasons-heading">
+            <h3 id="reasons-heading">Why This Episode</h3>
+            <ul id="drop-reasons" class="drop-reasons"></ul>
+          </section>
+
+          <section class="readout-card episode-preview" aria-labelledby="episode-preview-heading">
+            <h3 id="episode-preview-heading">Episode Preview</h3>
+            <p id="episode-status" class="details-note" role="status"></p>
+            <div id="episode-details" class="episode-details hidden">
+              <h4 id="episode-title"></h4>
+              <div class="episode-metadata">
+                <time id="episode-air-date" class="details-note hidden"></time>
+                <span id="episode-filler" class="details-badge hidden">Filler</span>
+                <span id="episode-recap" class="details-badge hidden">Recap</span>
+              </div>
+              <div id="episode-spoiler" class="episode-spoiler hidden">
+                <button id="spoiler-toggle" class="details-action" type="button" aria-expanded="false" aria-controls="episode-synopsis">[Reveal spoiler]</button>
+                <p id="episode-synopsis" class="spoiler-blurred" aria-hidden="true"></p>
+              </div>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <section id="anime-details" class="panel anime-details" aria-labelledby="anime-details-heading">
+        <h2 id="anime-details-heading" class="panel-title">About the Anime</h2>
+        <p id="anime-details-status" class="details-note" role="status">Select a title to see its overview, tags, and cast.</p>
+        <div id="anime-details-content" class="anime-details-grid hidden">
+          <h3 id="detail-title" class="detail-title"></h3>
+          <div class="details-overview">
+            <h4>Overview &amp; Facts</h4>
+            <p id="anime-synopsis" class="details-copy"></p>
+            <button id="synopsis-toggle" class="details-action hidden" type="button" aria-expanded="false" aria-controls="anime-synopsis">Show more</button>
+            <dl id="anime-facts" class="details-facts"></dl>
+            <section id="anime-tags" class="details-tags hidden" aria-labelledby="anime-tags-heading">
+              <h5 id="anime-tags-heading">Tags</h5>
+              <div id="detail-tags" class="selected-tags"></div>
+              <div id="anime-background" class="details-background hidden">
+                <p id="anime-background-text" class="details-copy"></p>
+              </div>
+            </section>
+          </div>
+          <div class="details-cast">
+            <h4>Main Cast</h4>
+            <ul id="character-cards" class="character-grid"></ul>
+            <p id="anime-cast-status" class="details-note hidden">Cast details unavailable for this title.</p>
           </div>
         </div>
       </section>
     </div>
   </main>
 
-  <script src="bg.js"></script>
+  <!-- Modal Dialog: Simple Clean Settings Window -->
+  <div id="persona-modal" class="modal-backdrop hidden" aria-labelledby="persona-title" aria-modal="true" role="dialog">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 class="modal-title" id="persona-title">Viewer Profile Configuration</h3>
+        <button type="button" id="close-modal-btn" class="btn-clear" title="Close">&times;</button>
+      </div>
+
+      <div class="modal-content">
+        <!-- Question 1 -->
+        <div class="modal-question">
+          <label class="modal-q-label">1. Total Anime Titles Watched</label>
+          <div class="modal-options-grid" data-field="user_history_size">
+            <button type="button" class="option-btn" data-val="&lt;10" aria-pressed="false">Introductory (&lt;10)</button>
+            <button type="button" class="option-btn selected" data-val="10-50" aria-pressed="true">Moderate (10-50)</button>
+            <button type="button" class="option-btn" data-val="50+" aria-pressed="false">Extensive (50+)</button>
+          </div>
+        </div>
+
+        <!-- Question 2 -->
+        <div class="modal-question">
+          <label class="modal-q-label">2. Series Completion Tendency</label>
+          <div class="modal-options-grid" data-field="user_completion_rate">
+            <button type="button" class="option-btn" data-val="high" aria-pressed="false">High Retention (Rarely drop)</button>
+            <button type="button" class="option-btn selected" data-val="medium" aria-pressed="true">Moderate (~50% complete)</button>
+            <button type="button" class="option-btn" data-val="low" aria-pressed="false">Selective (Frequent drops)</button>
+          </div>
+        </div>
+
+        <!-- Question 3 -->
+        <div class="modal-question">
+          <label class="modal-q-label">3. Typical Drop Window</label>
+          <div class="modal-options-grid" data-field="user_avr_drop_ep">
+            <button type="button" class="option-btn" data-val="early" aria-pressed="false">Early (Episodes 1-3)</button>
+            <button type="button" class="option-btn selected" data-val="midway" aria-pressed="true">Mid-Season (Episodes 4-12)</button>
+            <button type="button" class="option-btn" data-val="late" aria-pressed="false">Late (Episodes 13+)</button>
+          </div>
+        </div>
+
+        <!-- Question 4 -->
+        <div class="modal-question">
+          <label class="modal-q-label">4. Slow Pacing Tolerance</label>
+          <div class="modal-options-grid" data-field="drops_slow_start">
+            <button type="button" class="option-btn selected" data-val="0" aria-pressed="true">Patient (Tolerates slow start)</button>
+            <button type="button" class="option-btn" data-val="1" aria-pressed="false">Strict (Requires hook in Ep 1)</button>
+          </div>
+        </div>
+
+        <!-- Question 5 -->
+        <div class="modal-question">
+          <label class="modal-q-label">5. Preferred Series Length</label>
+          <div class="modal-options-grid" data-field="length_tolerance">
+            <button type="button" class="option-btn" data-val="short" aria-pressed="false">Single Cour (&lt;16 eps)</button>
+            <button type="button" class="option-btn" data-val="medium" aria-pressed="false">Standard (16-50 eps)</button>
+            <button type="button" class="option-btn selected" data-val="long" aria-pressed="true">Long Format (50+ eps)</button>
+          </div>
+        </div>
+
+        <!-- Question 6 -->
+        <div class="modal-question">
+          <label class="modal-q-label">6. Broadcast Preference</label>
+          <div class="modal-options-grid" data-field="status_preference">
+            <button type="button" class="option-btn selected" data-val="completed" aria-pressed="true">Completed Series</button>
+            <button type="button" class="option-btn" data-val="ongoing" aria-pressed="false">Ongoing Simulcasts</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button type="button" id="cancel-quiz-btn" class="btn-secondary">Cancel</button>
+        <button type="button" id="save-quiz-btn" class="btn-primary-small">Save Profile</button>
+      </div>
+    </div>
+  </div>
+
   <script src="app.js"></script>
 </body>
 </html>

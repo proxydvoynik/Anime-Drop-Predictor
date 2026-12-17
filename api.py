@@ -7,7 +7,10 @@ Usage:
     python api.py
 """
 
+from html.parser import HTMLParser
 from math import isfinite
+from threading import Lock
+from time import monotonic
 from urllib.parse import quote
 
 import requests
@@ -52,45 +55,41 @@ if anime_df_global is not None:
         if n_raw:
             anime_name_map[n_raw] = r
 
-# In-memory LRU search cache (query -> list of result objects)
+# In-memory search and provider caches
 _SEARCH_CACHE = {}
-
-# Pre-seeded high quality posters
-POPULAR_POSTERS = {
-    1535: "https://cdn.myanimelist.net/images/anime/9/9453l.jpg",
-    16498: "https://cdn.myanimelist.net/images/anime/10/47347l.jpg",
-    5114: "https://cdn.myanimelist.net/images/anime/1223/96541l.jpg",
-    11757: "https://cdn.myanimelist.net/images/anime/11/39717l.jpg",
-    30276: "https://cdn.myanimelist.net/images/anime/12/76049l.jpg",
-    31964: "https://cdn.myanimelist.net/images/anime/10/76201l.jpg",
-    22319: "https://cdn.myanimelist.net/images/anime/5/64449l.jpg",
-    20: "https://cdn.myanimelist.net/images/anime/13/17405l.jpg",
-    9253: "https://cdn.myanimelist.net/images/anime/5/73199l.jpg",
-    19815: "https://cdn.myanimelist.net/images/anime/10/51723l.jpg",
-    11061: "https://cdn.myanimelist.net/images/anime/11/33657l.jpg",
-    38000: "https://cdn.myanimelist.net/images/anime/1286/99889l.jpg",
-    31240: "https://cdn.myanimelist.net/images/anime/1522/128039l.jpg",
-    23273: "https://cdn.myanimelist.net/images/anime/3/67177l.jpg",
-    1575: "https://cdn.myanimelist.net/images/anime/5/50331l.jpg",
-    4224: "https://cdn.myanimelist.net/images/anime/13/22128l.jpg",
-    1735: "https://cdn.myanimelist.net/images/anime/3/25941l.jpg",
-    20507: "https://cdn.myanimelist.net/images/anime/11/73271l.jpg",
-    1: "https://cdn.myanimelist.net/images/anime/4/19644l.jpg",
-    21: "https://cdn.myanimelist.net/images/anime/6/73245l.jpg",
-    40748: "https://cdn.myanimelist.net/images/anime/1171/109222l.jpg",
-    37521: "https://cdn.myanimelist.net/images/anime/1548/99986l.jpg",
-    7785: "https://media.kitsu.app/anime/5122/poster_image/medium-54878f1d685751f1e02cd570198ba517.jpeg",
-    8985: "https://media.kitsu.app/anime/5561/poster_image/medium-08bb8fdb294f77d06279176a1893b213.jpeg",
-    46474: "https://media.kitsu.app/anime/46474/poster_image/medium-23e1293e41a0b54b6621eb589c3f0d62.jpeg",
-    52991: "https://media.kitsu.app/anime/46474/poster_image/medium-23e1293e41a0b54b6621eb589c3f0d62.jpeg",
-    43806: "https://cdn.myanimelist.net/images/anime/1806/126216l.jpg",
-    44511: "https://cdn.myanimelist.net/images/anime/1806/126216l.jpg",
-    47917: "https://cdn.myanimelist.net/images/anime/1448/127956l.jpg",
-    42310: "https://cdn.myanimelist.net/images/anime/1818/126435l.jpg",
-    50709: "https://cdn.myanimelist.net/images/anime/1441/122795l.jpg",
-    52034: "https://cdn.myanimelist.net/images/anime/1812/134736l.jpg",
-    52299: "https://cdn.myanimelist.net/images/anime/1247/145715l.jpg",
+_DETAILS_CACHE = {}
+_EPISODE_CACHE = {}
+_DETAILS_CACHE_LOCK = Lock()
+_DETAILS_CACHE_LIMIT = 512
+_ANILIST_URL = "https://graphql.anilist.co"
+_KITSU_BASE = "https://kitsu.io/api/edge"
+_KITSU_HEADERS = {"Accept": "application/vnd.api+json"}
+_ANIME_DETAILS_QUERY = """
+query AnimeDetails($malId: Int, $title: String) {
+  Media(idMal: $malId, search: $title, type: ANIME) {
+    id
+    idMal
+    description(asHtml: false)
+    studios(isMain: true) { nodes { name } }
+    source
+    season
+    seasonYear
+    duration
+    averageScore
+    popularity
+    genres
+    tags { name rank isMediaSpoiler }
+    characters(sort: [ROLE, RELEVANCE], perPage: 6) {
+      edges {
+        role
+        node { name { full } image { large } }
+        voiceActors(language: JAPANESE) { name { full } }
+      }
+    }
+  }
 }
+"""
+
 
 # English to Romaji alias mapping for fast resolution
 ENGLISH_ALIASES = {
@@ -153,7 +152,6 @@ ENGLISH_ALIASES = {
     "fairy tail": "fairy tail",
     "overlord": "overlord",
     "mushoku tensei": "mushoku tensei",
-    "jobless reincarnation": "mushoku tensei",
     "no game no life": "no game no life",
     "ngnl": "no game no life",
     "classroom of the elite": "youkoso jitsuryoku shijou shugi no kyoushitsu e",
@@ -250,9 +248,14 @@ ENGLISH_ALIASES = {
 }
 
 # Pre-indexed entries for modern series (2021-2026) for instant zero-latency search
+def _poster_images(url):
+    return {"jpg": dict.fromkeys(("image_url", "small_image_url", "large_image_url"), url)}
+
+
 MODERN_ANIME_INDEX = [
     {
         "mal_id": 52991,
+        "images": _poster_images("https://media.kitsu.app/anime/46474/poster_image/medium-23e1293e41a0b54b6621eb589c3f0d62.jpeg"),
         "title": "Frieren: Beyond Journey's End (Sousou no Frieren)",
         "score": 9.38,
         "episodes": 28,
@@ -262,6 +265,7 @@ MODERN_ANIME_INDEX = [
     },
     {
         "mal_id": 44511,
+        "images": _poster_images("https://cdn.myanimelist.net/images/anime/1806/126216l.jpg"),
         "title": "Chainsaw Man",
         "score": 8.52,
         "episodes": 12,
@@ -271,6 +275,7 @@ MODERN_ANIME_INDEX = [
     },
     {
         "mal_id": 50709,
+        "images": _poster_images("https://cdn.myanimelist.net/images/anime/1441/122795l.jpg"),
         "title": "Spy x Family",
         "score": 8.54,
         "episodes": 25,
@@ -280,6 +285,7 @@ MODERN_ANIME_INDEX = [
     },
     {
         "mal_id": 52034,
+        "images": _poster_images("https://cdn.myanimelist.net/images/anime/1812/134736l.jpg"),
         "title": "Oshi no Ko",
         "score": 8.67,
         "episodes": 11,
@@ -289,6 +295,7 @@ MODERN_ANIME_INDEX = [
     },
     {
         "mal_id": 52299,
+        "images": _poster_images("https://cdn.myanimelist.net/images/anime/1247/145715l.jpg"),
         "title": "Solo Leveling",
         "score": 8.35,
         "episodes": 12,
@@ -298,6 +305,7 @@ MODERN_ANIME_INDEX = [
     },
     {
         "mal_id": 47917,
+        "images": _poster_images("https://cdn.myanimelist.net/images/anime/1448/127956l.jpg"),
         "title": "Bocchi the Rock!",
         "score": 8.82,
         "episodes": 12,
@@ -307,6 +315,7 @@ MODERN_ANIME_INDEX = [
     },
     {
         "mal_id": 42310,
+        "images": _poster_images("https://cdn.myanimelist.net/images/anime/1818/126435l.jpg"),
         "title": "Cyberpunk: Edgerunners",
         "score": 8.58,
         "episodes": 10,
@@ -321,18 +330,42 @@ MODERN_ANIME_INDEX = [
         "episodes": 12,
         "year": 2024,
         "in_dataset": False,
-        "images": {"jpg": {"image_url": "https://media.kitsu.app/anime/poster_images/47854/medium.jpg", "small_image_url": "https://media.kitsu.app/anime/poster_images/47854/medium.jpg", "large_image_url": "https://media.kitsu.app/anime/poster_images/47854/medium.jpg"}},
+        "images": _poster_images("https://media.kitsu.app/anime/poster_images/47854/medium.jpg"),
         "genres": [{"name": "Action"}, {"name": "Comedy"}],
     }
 ]
 
 
-for entry in MODERN_ANIME_INDEX:
-    poster_url = POPULAR_POSTERS.get(entry["mal_id"])
-    if poster_url:
-        entry["images"] = {
-            "jpg": dict.fromkeys(("image_url", "small_image_url", "large_image_url"), poster_url)
-        }
+# Retain cached artwork for local search when Kitsu is unavailable.
+_ARCHIVE_POSTER_URLS = {
+    1: "https://cdn.myanimelist.net/images/anime/4/19644l.jpg",
+    20: "https://cdn.myanimelist.net/images/anime/13/17405l.jpg",
+    21: "https://cdn.myanimelist.net/images/anime/6/73245l.jpg",
+    1535: "https://cdn.myanimelist.net/images/anime/9/9453l.jpg",
+    1575: "https://cdn.myanimelist.net/images/anime/5/50331l.jpg",
+    1735: "https://cdn.myanimelist.net/images/anime/3/25941l.jpg",
+    4224: "https://cdn.myanimelist.net/images/anime/13/22128l.jpg",
+    5114: "https://cdn.myanimelist.net/images/anime/1223/96541l.jpg",
+    7785: "https://media.kitsu.app/anime/5122/poster_image/medium-54878f1d685751f1e02cd570198ba517.jpeg",
+    8985: "https://media.kitsu.app/anime/5561/poster_image/medium-08bb8fdb294f77d06279176a1893b213.jpeg",
+    9253: "https://cdn.myanimelist.net/images/anime/5/73199l.jpg",
+    11061: "https://cdn.myanimelist.net/images/anime/11/33657l.jpg",
+    11757: "https://cdn.myanimelist.net/images/anime/11/39717l.jpg",
+    16498: "https://cdn.myanimelist.net/images/anime/10/47347l.jpg",
+    19815: "https://cdn.myanimelist.net/images/anime/10/51723l.jpg",
+    20507: "https://cdn.myanimelist.net/images/anime/11/73271l.jpg",
+    22319: "https://cdn.myanimelist.net/images/anime/5/64449l.jpg",
+    23273: "https://cdn.myanimelist.net/images/anime/3/67177l.jpg",
+    30276: "https://cdn.myanimelist.net/images/anime/12/76049l.jpg",
+    31240: "https://cdn.myanimelist.net/images/anime/1522/128039l.jpg",
+    31964: "https://cdn.myanimelist.net/images/anime/10/76201l.jpg",
+    37521: "https://cdn.myanimelist.net/images/anime/1548/99986l.jpg",
+    38000: "https://cdn.myanimelist.net/images/anime/1286/99889l.jpg",
+    40748: "https://cdn.myanimelist.net/images/anime/1171/109222l.jpg",
+}
+_ARCHIVE_POSTER_URLS.update({
+    entry["mal_id"]: entry["images"]["jpg"]["image_url"] for entry in MODERN_ANIME_INDEX
+})
 
 
 def _number_or_none(value):
@@ -350,13 +383,7 @@ def _known_episode_count(anime_meta):
 
 @app.route('/search_anime', methods=['GET'])
 def search_anime():
-    """
-    High-performance multi-tier search:
-    1. Memory LRU query cache (<1ms response)
-    2. Live Kitsu API for verified high-res artwork, English & Romaji titles
-    3. Cross-reference with local 7,097-title training dataset (sets in_dataset=True and exact stats)
-    4. Modern pre-indexed releases & offline fallback from local training corpus
-    """
+    """Search curated releases, the live Kitsu catalog, and locally archived titles."""
     raw_query = request.args.get("q", "").strip()
     if not raw_query:
         return jsonify({"data": []})
@@ -396,7 +423,7 @@ def search_anime():
                 canonical = (attr.get("canonicalTitle") or "").strip()
                 en_title = (attr.get("titles", {}).get("en") or "").strip()
                 en_jp = (attr.get("titles", {}).get("en_jp") or "").strip()
-                
+
                 # Check cross-reference against local training dataset
                 matched_row = None
                 for candidate in [en_jp.lower(), canonical.lower(), en_title.lower()]:
@@ -430,7 +457,7 @@ def search_anime():
                     score_val = _number_or_none(matched_row.get("score"))
                     ep_val = _known_episode_count(matched_row)
                     year_val = _number_or_none(matched_row.get("release_year"))
-                    poster_url = poster_url or POPULAR_POSTERS.get(db_id)
+                    poster_url = poster_url or _ARCHIVE_POSTER_URLS.get(db_id)
 
                     genres_str = str(matched_row.get("genres", ""))
                     genres = [{"name": g.strip()} for g in genres_str.split(",") if g.strip()]
@@ -442,13 +469,7 @@ def search_anime():
                         "episodes": ep_val,
                         "year": year_val,
                         "in_dataset": True,
-                        "images": {
-                            "jpg": {
-                                "image_url": poster_url,
-                                "small_image_url": poster_url,
-                                "large_image_url": poster_url
-                            }
-                        },
+                        "images": _poster_images(poster_url),
                         "members": _number_or_none(matched_row.get("members")),
                         "genres": genres,
                         "stats": {
@@ -482,13 +503,7 @@ def search_anime():
                         "episodes": eps,
                         "year": year_val,
                         "in_dataset": False,
-                        "images": {
-                            "jpg": {
-                                "image_url": poster_url,
-                                "small_image_url": poster_url,
-                                "large_image_url": poster_url
-                            }
-                        },
+                        "images": _poster_images(poster_url),
                         "members": _number_or_none(attr.get("userCount")),
                         "genres": [],
                         "stats": {},
@@ -498,33 +513,25 @@ def search_anime():
 
     # 3. Fallback to local dataset if fewer than 4 results found
     if len(results) < 4 and anime_df_global is not None:
-        name_col = "Name" if "Name" in anime_df_global.columns else "name"
-        id_col = "MAL_ID" if "MAL_ID" in anime_df_global.columns else "anime_id"
-        score_col = "Score" if "Score" in anime_df_global.columns else "score"
-        ep_col = "Episodes" if "Episodes" in anime_df_global.columns else "episodes"
-        mem_col = "Members" if "Members" in anime_df_global.columns else "members"
-        genres_col = "Genres" if "Genres" in anime_df_global.columns else "genres"
-        year_col = "release_year" if "release_year" in anime_df_global.columns else None
-
         mask = pd.Series(False, index=anime_df_global.index)
         for t in search_terms:
-            mask = mask | anime_df_global[name_col].astype(str).str.lower().str.contains(t, na=False, regex=False)
-        matches = anime_df_global[mask].sort_values(mem_col, ascending=False).head(4)
+            mask = mask | anime_df_global["name"].astype(str).str.lower().str.contains(t, na=False, regex=False)
+        matches = anime_df_global[mask].sort_values("members", ascending=False).head(4)
 
         for _, row in matches.iterrows():
-            title_str = str(row.get(name_col, "Unknown")).strip()
+            title_str = str(row.get("name", "Unknown")).strip()
             if title_str.lower() in seen_keys:
                 continue
             seen_keys.add(title_str.lower())
 
-            anime_id = int(row.get(id_col, 0))
-            genres_str = str(row.get(genres_col, ""))
+            anime_id = int(row.get("anime_id", 0))
+            genres_str = str(row.get("genres", ""))
             genres = [{"name": g.strip()} for g in genres_str.split(",") if g.strip()]
 
-            score_val = _number_or_none(row.get(score_col))
-            ep_val = _known_episode_count({"episodes": row.get(ep_col)})
-            year = _number_or_none(row.get(year_col))
-            poster = POPULAR_POSTERS.get(anime_id)
+            score_val = _number_or_none(row.get("score"))
+            ep_val = _known_episode_count({"episodes": row.get("episodes")})
+            year = _number_or_none(row.get("release_year"))
+            poster = _ARCHIVE_POSTER_URLS.get(anime_id)
 
             results.append({
                 "mal_id": anime_id,
@@ -533,14 +540,8 @@ def search_anime():
                 "episodes": ep_val,
                 "year": year,
                 "in_dataset": True,
-                "images": {
-                    "jpg": {
-                        "image_url": poster,
-                        "small_image_url": poster,
-                        "large_image_url": poster
-                    }
-                },
-                "members": _number_or_none(row.get(mem_col)),
+                "images": _poster_images(poster),
+                "members": _number_or_none(row.get("members")),
                 "genres": genres,
                 "stats": {
                     "plan_to_watch": int(row.get("Plan to Watch", 0) or 0),
@@ -616,7 +617,7 @@ DEFAULT_PROFILE = {
 
 @app.route('/predict_user_anime', methods=['POST'])
 def predict_user_anime():
-    """Estimate the drop episode for the selected title and viewer profile."""
+    """Return the estimate, historical comparison, and input factors for the selected title."""
     payload = request.get_json(silent=True)
     if not isinstance(payload, dict) or not isinstance(payload.get("anime_data"), dict):
         return jsonify({"error": "Missing or invalid anime data parameters."}), 400
@@ -667,6 +668,201 @@ def predict_user_anime():
         "profile_warning": profile_warning,
         "user_features": user_features,
         "user_features_calculated": True,
+    })
+
+
+def _cached_provider_result(cache, key, load):
+    with _DETAILS_CACHE_LOCK:
+        entry = cache.get(key)
+        if entry and entry[0] > monotonic():
+            return entry[1]
+
+    try:
+        data = load()
+    except (requests.exceptions.RequestException, ValueError):
+        data = None
+
+    ttl = 3600 if data is not None else 15
+    with _DETAILS_CACHE_LOCK:
+        cache.pop(key, None)
+        if len(cache) >= _DETAILS_CACHE_LIMIT:
+            cache.pop(next(iter(cache)))
+        cache[key] = (monotonic() + ttl, data)
+    return data
+
+
+def _positive_int(value):
+    try:
+        number = int(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return number if number > 0 else None
+
+
+def _object_items(value):
+    return [item for item in value if isinstance(item, dict)] if isinstance(value, list) else []
+
+
+def _optional_text(value):
+    return (value.strip() or None) if isinstance(value, str) else None
+
+
+def _as_object(value):
+    return value if isinstance(value, dict) else {}
+
+
+class _DescriptionParser(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.parts = []
+
+    def handle_data(self, data):
+        self.parts.append(data)
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "br":
+            self.parts.append("\n")
+
+    def handle_endtag(self, tag):
+        if tag in ("p", "div", "li"):
+            self.parts.append("\n")
+
+
+def _plain_description(value):
+    if not isinstance(value, str):
+        return None
+    parser = _DescriptionParser()
+    parser.feed(value)
+    parser.close()
+    return _optional_text("".join(parser.parts))
+
+
+def _provider_data(method, url, **kwargs):
+    response = method(url, timeout=6, **kwargs)
+    response.raise_for_status()
+    return _as_object(response.json()).get("data")
+
+
+def _anilist_media(*, mal_id=None, title=None):
+    key = ("mal_id", mal_id) if mal_id else ("title", title.casefold())
+    variables = {"malId": mal_id} if mal_id else {"title": title}
+
+    def load():
+        data = _provider_data(requests.post, _ANILIST_URL, json={"query": _ANIME_DETAILS_QUERY, "variables": variables})
+        return _as_object(data).get("Media")
+
+    return _as_object(_cached_provider_result(_DETAILS_CACHE, key, load))
+
+
+def _anime_characters(anime):
+    entries = _object_items(_as_object(anime.get("characters")).get("edges"))
+    entries.sort(key=lambda edge: edge.get("role") != "MAIN")
+    characters = []
+    for entry in entries:
+        character = _as_object(entry.get("node"))
+        name = _optional_text(_as_object(character.get("name")).get("full"))
+        if not name:
+            continue
+        role = _optional_text(entry.get("role"))
+        actors = _object_items(entry.get("voiceActors"))
+        actor_names = (_optional_text(_as_object(actor.get("name")).get("full")) for actor in actors)
+        characters.append({
+            "name": name,
+            "role": role.title() if role else None,
+            "image_url": _optional_text(_as_object(character.get("image")).get("large")),
+            "voice_actor": next((actor for actor in actor_names if actor), None),
+        })
+        if len(characters) == 6:
+            break
+    return characters
+
+
+@app.route('/anime_details', methods=['GET'])
+def anime_details():
+    mal_id = _positive_int(request.args.get("mal_id"))
+    title = request.args.get("title", "").strip()
+    anime = _anilist_media(mal_id=mal_id) if mal_id else {}
+    if not anime and title:
+        anime = _anilist_media(title=title)
+
+    studios = _object_items(_as_object(anime.get("studios")).get("nodes"))
+    source = _optional_text(anime.get("source"))
+    season = _optional_text(anime.get("season"))
+    duration = _positive_int(anime.get("duration"))
+    score = _positive_int(anime.get("averageScore"))
+    tags = [(_positive_int(tag.get("rank")) or 0, _optional_text(tag.get("name")))
+            for tag in _object_items(anime.get("tags")) if tag.get("isMediaSpoiler") is False]
+    tags = sorted(((rank, name) for rank, name in tags if name), reverse=True)
+    background = ", ".join(name for _, name in tags[:3])
+    return jsonify({
+        "mal_id": _positive_int(anime.get("idMal")) if anime else mal_id,
+        "synopsis": _plain_description(anime.get("description")),
+        "background": background or None,
+        "facts": {
+            "studios": [studio["name"] for studio in studios if _optional_text(studio.get("name"))],
+            "source": source.replace("_", " ").title() if source else None,
+            "season": season.lower() if season else None,
+            "year": anime.get("seasonYear"),
+            "duration": f"{duration} min per ep" if duration else None,
+            "rating": f"{score}/100" if score else None,
+            "rank": None,
+            "popularity": anime.get("popularity"),
+            "demographics": [],
+            "themes": [genre for genre in (anime.get("genres") or []) if _optional_text(genre)]
+                      if isinstance(anime.get("genres"), list) else [],
+        },
+        "characters": _anime_characters(anime),
+    })
+
+
+def _kitsu_data(path, params):
+    return _object_items(_provider_data(requests.get, _KITSU_BASE + path, params=params, headers=_KITSU_HEADERS))
+
+
+def _resolve_kitsu_id(title):
+    def load():
+        matches = _kitsu_data("/anime", {"filter[text]": title, "page[limit]": 1})
+        return _positive_int(matches[0].get("id")) if matches else None
+
+    return _cached_provider_result(_EPISODE_CACHE, ("title", title.casefold()), load)
+
+
+def _kitsu_episode(kitsu_id, episode):
+    def load():
+        rows = _kitsu_data(f"/anime/{kitsu_id}/episodes", {"filter[number]": episode})
+        for row in rows:
+            details = _as_object(row.get("attributes"))
+            if _positive_int(details.get("number")) == episode:
+                return details
+        return None
+
+    return _as_object(_cached_provider_result(_EPISODE_CACHE, ("episode", kitsu_id, episode), load))
+
+
+@app.route('/episode_preview', methods=['GET'])
+def episode_preview():
+    episode = _positive_int(request.args.get("episode"))
+    kitsu_id = _positive_int(request.args.get("kitsu_id"))
+    if episode and not kitsu_id:
+        title = request.args.get("title", "").strip()
+        if not title:
+            mal_id = _positive_int(request.args.get("mal_id"))
+            catalog = anime_id_map.get(mal_id)
+            title = _optional_text(catalog.get("name")) if catalog is not None else None
+        if title:
+            kitsu_id = _resolve_kitsu_id(title)
+
+    details = _kitsu_episode(kitsu_id, episode) if kitsu_id and episode else {}
+    titles = _as_object(details.get("titles"))
+    return jsonify({
+        "episode": episode,
+        "title": _optional_text(details.get("canonicalTitle") or titles.get("en_us")
+                               or titles.get("en_jp") or titles.get("ja_jp")),
+        "aired": _optional_text(details.get("airdate")),
+        "filler": False,
+        "recap": False,
+        "synopsis": _optional_text(details.get("synopsis") or details.get("description")),
+        "available": bool(details),
     })
 
 

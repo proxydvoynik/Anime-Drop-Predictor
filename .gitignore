@@ -16,5 +16,12 @@ models/*.joblib
 # Notebooks
 *.ipynb
 
-# Python cache files
+# Python caches and local environment settings
 __pycache__/
+.pytest_cache/
+*.pyc
+.env
+
+# OS metadata
+Thumbs.db
+.DS_Store

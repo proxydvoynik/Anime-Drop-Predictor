@@ -1,4 +1,6 @@
-# Data audit and Pass 2 plan
+# Historical data audit
+
+The inventory and findings describe the pre-consolidation data snapshot. See the [model comparison](model_comparison.md) for the deployed pipeline’s training cohort and validation.
 
 ## Inventory
 
@@ -93,13 +95,13 @@ The interaction files use `watched_episodes` only for rows with `watching_status
 - The current user profile snapshot cannot reproduce the training table. Only 3,704 of the 37,217 dropped rows match a user in the 374-row `feature_list.csv`. Of the 2,278 distinct users in training, 2,013 are absent from that snapshot. Verify artifact lineage before comparing retrained metrics.
 - The cleaned catalog has 4,981 TV entries among its 7,097 rows. The interaction join filters to TV. In the cleaned catalog, 1,959 scores are missing (27.60%), and the feature builder converts missing scores to zero. The final training table contains 13 nonpositive scores.
 
-## Leakage and training–serving skew
+## Leakage and training–serving skew in the audited snapshot
 
 | Area | Finding |
 | --- | --- |
-| User history leakage | `useful_extract.py` computes profile aggregates from all available interactions per user. `merge_data.py` joins those aggregates onto each dropped interaction. The prediction row can contribute its own label to `user_avr_drop_ep` and `drops_slow_start`. Current MAL aggregation can also include the selected show. The CSV schemas lack interaction timestamps, so later history cannot be separated from prior history. The user-grouped split in `train_split.py` controls overlap between train and test users, while within-row leakage can persist. |
+| User history leakage | The audited pipeline aggregated all available interactions per viewer and joined those aggregates to each dropped interaction. The target row could contribute to `user_avr_drop_ep` and `drops_slow_start`. The earlier MAL aggregation could also include the selected title. The deployed pipeline uses leave-one-out profiles and excludes a known target MAL title at inference. The CSVs lack timestamps, so remaining history can include later interactions. |
 | Title snapshot leakage | Score votes, membership, completions, and drops are catalog snapshot aggregates. Their timing relative to each target is unknown, so historical evaluation may use later engagement. Repeated titles across a user-only split can also reward memorization through `anime_id` and stable title attributes. |
-| Title metadata skew | `anime_features.py` derives duration, original-source flag, rating spread, and completion-to-member ratio. `api.py` uses `24`, `0`, `1.05`, and `0.65` for the corresponding fields. Search omits favorites, so ordinary API predictions use the 2% membership fallback. Kitsu-only search results use fixed genres, dropped counts, and plan-to-watch counts. |
+| Title metadata skew | The earlier title features used duration, original-source flag, rating spread, and completion-to-member ratio. The earlier serving code used `24`, `0`, `1.05`, and `0.65` for those fields. Search omitted favorites and the serving code substituted 2% of membership. Kitsu-only search results carried fixed genres and engagement counts. |
 | Drop rate and plan-to-watch skew | Training divides `dropped` by `completed + dropped`. Serving divides by `members` and clips to 0.04–0.40. The web client forwards search statistics as `stats_data`. When those fields are absent, the API substitutes 12% of members for drops and 15% for plan-to-watch. |
 | Viewer feature skew | Offline profiles use TV-filtered rows and buckets `1-9` and `0`; live MAL uses `<10` and aggregates its returned list without the same TV filter. No prior drops means `early` offline and `midway` in MAL mode. No completed/watching history falls into `short` offline and defaults to `medium` in MAL mode. The training table places 36,739 rows (98.72%) in `50+`, so manual and sparse profiles need separate evaluation. |
 | Prediction population | Training targets come exclusively from dropped interactions. The model estimates timing conditional on dropping. It has no training labels for the probability of finishing or continuing a show. |
@@ -111,13 +113,8 @@ The interaction files use `watched_episodes` only for rows with `watching_status
 3. Use only viewer history available before the prediction and exclude the selected interaction. Collect timestamped history and catalog snapshots for point-in-time validation. Where timestamps are unavailable, evaluate leave-one-title-out user profiles and label the result as a retrospective approximation. Keep grouped-user evaluation and add a held-out-title evaluation. Compare against a baseline without `anime_id`.
 4. Share feature formulas, categories, and missing-value handling across training and serving. Preserve unknown metadata as missing with explicit availability indicators where appropriate. Normalize genres to a shared vocabulary. Start with fields verified on both the local and live catalog paths, then add duration, source, or aggregate statistics only where their inference coverage and timing are measured. Evaluate manual, MAL, fallback, and live-only inputs separately.
 
-## Environment and proposed source consolidation
+## Environment and current pipeline
 
 The project venv uses Python 3.14.4 and scikit-learn 1.9.0, matching the model pin. Flask, flask-cors, requests, pandas, NumPy, joblib, scikit-learn, and pytest were present, and `pip check` passed. Neither LightGBM nor XGBoost was installed in this venv.
 
-| Proposed file | Existing scripts and responsibilities |
-| --- | --- |
-| `src/data/prepare.py` | Use `run_data_preparation.py` as the entry point. Merge the catalog cleaning from `clean_anime.py`, title features from `anime_features.py`, interaction join from `data_clenser.py`, offline profile aggregation from `useful_extract.py`, and training-table assembly from `merge_data.py`. Retain an import-compatible wrapper for any live caller of the profile helper. |
-| `src/models/train.py` | Use `train_split.py` for grouped evaluation and `forest_regressor.py` and `train_person_b.py` for model-specific training and export. Retain `train_person_b.SpecialistEnsemble` and `train_person_b.add_synthetic_features` as compatible import paths for the existing artifacts and predictor. Verify loading and prediction parity before switching training entry points. |
-
-Consolidation is proposed for Pass 2. The current training scripts and runtime entry points remain in place.
+The current pipeline centralizes preparation and the shared feature contract in [`src/data/prepare.py`](../src/data/prepare.py). [`src/models/train.py`](../src/models/train.py) owns grouped evaluation and model export, and [`src/models/predict.py`](../src/models/predict.py) serves the deployed pipeline.

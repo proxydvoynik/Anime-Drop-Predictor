@@ -96,3 +96,59 @@ def test_predictor_clips_and_buckets_episodes(meta, raw, episode, bucket):
 
     assert result["predicted_drop_episode"] == episode
     assert result["drop_bucket"] == bucket
+
+
+def test_normalized_title_uses_real_drops_and_reports_input_factors():
+    history = pd.read_csv(TRAINING_PATH, usecols=["user_id", "anime_id", TARGET])
+    samples = history[history["anime_id"] == 1535].drop_duplicates("user_id")[TARGET]
+    with patch("src.models.predict._load_pipeline") as load:
+        load.return_value.predict.return_value = [8.4]
+        result = predict_drop_episode(
+            {"title": "  DEATH--ＮＯＴＥ  ", "episodes": 37, "score": 8.6},
+            {"length_tolerance": "short", "user_completion_rate": "low",
+             "user_avr_drop_ep": "early", "drops_slow_start": 1},
+        )
+
+    distribution = result["drop_distribution"]
+    assert distribution["sample_size"] == len(samples)
+    assert distribution["crowd_median"] == float(samples.median())
+    assert distribution["user_percentile"] == round(100 * samples.le(8.4).mean())
+    length, profile, rating = result["drop_reasons"]
+    assert "exceeds" in length
+    assert "low completion" in profile
+    assert "early drops" in profile
+    assert "drop slow starts" in profile
+    assert "high catalog score" in rating
+
+
+@pytest.mark.parametrize(("low", "high", "total"), [(1, 13, 12), (14, 26, 24), (27, 60, 37), (61, np.inf, 148)])
+def test_length_cohort_counts_distinct_viewers(low, high, total):
+    history = pd.read_csv(TRAINING_PATH, usecols=["user_id", "episode_count"])
+    expected_size = history[history["episode_count"].between(low, high)]["user_id"].nunique()
+    with patch("src.models.predict._load_pipeline") as load:
+        load.return_value.predict.return_value = [7.2]
+        result = predict_drop_episode({"anime_id": 99999999, "episodes": total}, {})
+
+    distribution = result["drop_distribution"]
+    assert distribution["sample_size"] == expected_size
+    assert distribution["source_label"] == f"Similar-length series cohort ({expected_size} viewers)"
+    bins = distribution["bins"]
+    assert bins[0]["start"] == 1 and bins[-1]["end"] == total
+    assert all(left["end"] + 1 == right["start"] for left, right in zip(bins, bins[1:]))
+    assert all(0 <= bin["pct"] <= 100 for bin in bins)
+    assert sum(bin["is_user_bin"] for bin in bins) == 1
+
+
+def test_long_series_tail_includes_prediction_above_p95():
+    samples = np.array([2] * 95 + [180] * 5)
+    with patch("src.models.predict._load_drop_history", return_value=({12: samples}, {}, {}, samples)):
+        with patch("src.models.predict._load_pipeline") as load:
+            load.return_value.predict.return_value = [170]
+            result = predict_drop_episode({"mal_id": 12, "episodes": 200}, {})
+
+    bins = result["drop_distribution"]["bins"]
+    assert 8 <= len(bins) <= 12
+    assert bins[-1]["start"] == int(np.ceil(np.percentile(samples, 95))) + 1
+    assert bins[-1]["end"] == 200
+    assert bins[-1]["pct"] == 5
+    assert bins[-1]["is_user_bin"]
