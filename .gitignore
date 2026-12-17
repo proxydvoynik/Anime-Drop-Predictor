@@ -5,11 +5,13 @@ venv/
 # Data Directories (exclude raw and processed data files)
 data/raw/*
 data/processed/*
+data/audit/
 !data/raw/.gitkeep
 !data/processed/.gitkeep
 
 # Models
 models/*.joblib
+!models/drop_predictor.joblib
 
 # Notebooks
 *.ipynb

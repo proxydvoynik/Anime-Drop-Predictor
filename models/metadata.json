@@ -1,0 +1,583 @@
+{
+  "schema_version": 2,
+  "scikit_learn_version": "1.9.0",
+  "model_name": "HistGB absolute",
+  "mae": 6.9473590398876945,
+  "median_ae": 1.904120564816484,
+  "winner": "HistGB absolute",
+  "winner_settings": {
+    "estimator": "HistGradientBoostingRegressor",
+    "target": "raw",
+    "parameters": {
+      "categorical_features": "from_dtype",
+      "early_stopping": false,
+      "interaction_cst": null,
+      "l2_regularization": 0.0,
+      "learning_rate": 0.1,
+      "loss": "absolute_error",
+      "max_bins": 255,
+      "max_depth": null,
+      "max_features": 1.0,
+      "max_iter": 140,
+      "max_leaf_nodes": 31,
+      "min_samples_leaf": 20,
+      "monotonic_cst": null,
+      "n_iter_no_change": 10,
+      "quantile": null,
+      "random_state": 42,
+      "scoring": "loss",
+      "tol": 1e-07,
+      "validation_fraction": 0.1,
+      "verbose": 0,
+      "warm_start": false
+    }
+  },
+  "feature_columns": [
+    "score",
+    "episode_count",
+    "airing_year",
+    "drops_slow_start",
+    "length_fit",
+    "genre_action",
+    "genre_adventure",
+    "genre_comedy",
+    "genre_drama",
+    "genre_fantasy",
+    "genre_horror",
+    "genre_mystery",
+    "genre_romance",
+    "genre_sci_fi",
+    "genre_slice_of_life",
+    "genre_sports",
+    "genre_supernatural",
+    "genre_suspense",
+    "genre_mecha",
+    "genre_military",
+    "genre_music",
+    "genre_psychological",
+    "genre_school",
+    "genre_historical",
+    "genre_shounen",
+    "genre_shoujo",
+    "genre_seinen",
+    "user_history_size",
+    "user_completion_rate",
+    "user_avr_drop_ep",
+    "length_tolerance",
+    "status_preference"
+  ],
+  "genre_vocabulary": [
+    "Action",
+    "Adventure",
+    "Comedy",
+    "Drama",
+    "Fantasy",
+    "Horror",
+    "Mystery",
+    "Romance",
+    "Sci-Fi",
+    "Slice of Life",
+    "Sports",
+    "Supernatural",
+    "Suspense",
+    "Mecha",
+    "Military",
+    "Music",
+    "Psychological",
+    "School",
+    "Historical",
+    "Shounen",
+    "Shoujo",
+    "Seinen"
+  ],
+  "genre_columns": {
+    "Action": "genre_action",
+    "Adventure": "genre_adventure",
+    "Comedy": "genre_comedy",
+    "Drama": "genre_drama",
+    "Fantasy": "genre_fantasy",
+    "Horror": "genre_horror",
+    "Mystery": "genre_mystery",
+    "Romance": "genre_romance",
+    "Sci-Fi": "genre_sci_fi",
+    "Slice of Life": "genre_slice_of_life",
+    "Sports": "genre_sports",
+    "Supernatural": "genre_supernatural",
+    "Suspense": "genre_suspense",
+    "Mecha": "genre_mecha",
+    "Military": "genre_military",
+    "Music": "genre_music",
+    "Psychological": "genre_psychological",
+    "School": "genre_school",
+    "Historical": "genre_historical",
+    "Shounen": "genre_shounen",
+    "Shoujo": "genre_shoujo",
+    "Seinen": "genre_seinen"
+  },
+  "profile_categories": {
+    "user_history_size": [
+      "<10",
+      "10-50",
+      "50+"
+    ],
+    "user_completion_rate": [
+      "low",
+      "medium",
+      "high"
+    ],
+    "user_avr_drop_ep": [
+      "early",
+      "midway",
+      "late"
+    ],
+    "length_tolerance": [
+      "short",
+      "medium",
+      "long"
+    ],
+    "status_preference": [
+      "completed",
+      "ongoing"
+    ]
+  },
+  "target": "target_drop_episode",
+  "cohort": {
+    "counts": {
+      "raw_catalog_titles": 17562,
+      "raw_catalog_tv_titles": 4996,
+      "raw_interactions": 1048575,
+      "raw_dropped_interactions": 40305,
+      "excluded_unmatched_title_drops": 0,
+      "excluded_non_tv_drops": 3088,
+      "tv_history_entries": 734172,
+      "tv_drops_before_label_filters": 37217,
+      "excluded_episode_zero": 6353,
+      "excluded_invalid_watched_episodes": 0,
+      "excluded_missing_or_invalid_episode_count": 0,
+      "quarantined_above_episode_count": 5,
+      "training_rows": 30859,
+      "training_users": 2102,
+      "training_titles": 2655
+    },
+    "rules": [
+      "Match interaction anime_id to MAL_ID in anime_2020_corrected.csv.",
+      "Label TV titles with watching_status == 4, a positive integer episode count, and an integer watched_episodes between 1 and episode_count inclusive.",
+      "Exclude episode-zero drops and quarantine labels above the recorded series length.",
+      "Build each profile from the viewer's other TV entries across all statuses. Only valid positive drops inform drop timing and slow-start behavior.",
+      "Keep user_id and anime_id for splits only. Do not use them as model features."
+    ],
+    "sources": {
+      "data/raw/anime_2020_corrected.csv": "eaeec114bc13f7653140b7dc22ebcbbff5c31850eba84d7ff0125b72fe48ffda",
+      "data/raw/animelist.csv": "26aa0ee22b1b85aeb7927754c8a2a4ef9b32d15f53636100b077c82262e93305"
+    },
+    "training_csv_sha256": "a0af04220aa9a85112dde2bfb92ec6fba436f1fc27a6dd045799d6937270722f"
+  },
+  "cv": {
+    "splitter": "GroupKFold",
+    "n_splits": 5,
+    "group_columns": [
+      "user_id",
+      "anime_id"
+    ]
+  },
+  "selection": "Lowest mean overall MAE across both splits, then mean early and mid bucket MAE.",
+  "sparse_rows": 8,
+  "winner_cv_metrics": {
+    "user_id": {
+      "MAE": 6.919680532632776,
+      "Median AE": 1.9092347645783843,
+      "RMSE": 29.006471613868687,
+      "1–3 MAE": 2.055254476850365,
+      "4–12 MAE": 3.837090583756458,
+      "13+ MAE": 40.18880250979171,
+      "Sparse MAE": 53.8189371501625
+    },
+    "anime_id": {
+      "MAE": 6.975037547142613,
+      "Median AE": 1.8990063650545839,
+      "RMSE": 29.25144211903751,
+      "1–3 MAE": 2.0451517561370336,
+      "4–12 MAE": 3.8064285562183593,
+      "13+ MAE": 40.84224783934513,
+      "Sparse MAE": 57.05216348482583
+    }
+  },
+  "cv_metrics": {
+    "Dummy median": {
+      "user_id": {
+        "MAE": 8.434297935772385,
+        "Median AE": 2.0,
+        "RMSE": 38.368972302906315,
+        "1–3 MAE": 1.220991363124296,
+        "4–12 MAE": 3.4518770141973696,
+        "13+ MAE": 59.15705882352941,
+        "Sparse MAE": 30.5
+      },
+      "anime_id": {
+        "MAE": 8.434297935772385,
+        "Median AE": 2.0,
+        "RMSE": 38.368972302906315,
+        "1–3 MAE": 1.220991363124296,
+        "4–12 MAE": 3.4518770141973696,
+        "13+ MAE": 59.15705882352941,
+        "Sparse MAE": 30.5
+      }
+    },
+    "Ridge raw": {
+      "user_id": {
+        "MAE": 7.985035939560842,
+        "Median AE": 2.8656416692515774,
+        "RMSE": 28.04675208990818,
+        "1–3 MAE": 3.965597781083983,
+        "4–12 MAE": 4.820871222891065,
+        "13+ MAE": 37.55867064786348,
+        "Sparse MAE": 66.30015592784576
+      },
+      "anime_id": {
+        "MAE": 8.000122678208484,
+        "Median AE": 2.8855363888582124,
+        "RMSE": 28.242499238570485,
+        "1–3 MAE": 3.941110253109374,
+        "4–12 MAE": 4.842621085437714,
+        "13+ MAE": 37.73723335904224,
+        "Sparse MAE": 57.50937160190692
+      }
+    },
+    "Ridge log1p": {
+      "user_id": {
+        "MAE": 9.202525876995825,
+        "Median AE": 2.0272316408483864,
+        "RMSE": 85.55165726209142,
+        "1–3 MAE": 2.1615274715823047,
+        "4–12 MAE": 3.2537608213511584,
+        "13+ MAE": 62.37865650215867,
+        "Sparse MAE": 59.458611262938334
+      },
+      "anime_id": {
+        "MAE": 9.821298067688627,
+        "Median AE": 2.0290387002258505,
+        "RMSE": 106.34980836003133,
+        "1–3 MAE": 2.249174256724867,
+        "4–12 MAE": 3.359379096836347,
+        "13+ MAE": 67.22620570178685,
+        "Sparse MAE": 58.2187072875643
+      }
+    },
+    "Random Forest log1p": {
+      "user_id": {
+        "MAE": 7.014433202492205,
+        "Median AE": 1.862478830049271,
+        "RMSE": 30.28482144066484,
+        "1–3 MAE": 2.022477312440445,
+        "4–12 MAE": 3.5326401933258316,
+        "13+ MAE": 42.23088518763519,
+        "Sparse MAE": 39.40578887092427
+      },
+      "anime_id": {
+        "MAE": 7.1803037917077015,
+        "Median AE": 1.8647836293195912,
+        "RMSE": 31.85863115784159,
+        "1–3 MAE": 1.9523946356619999,
+        "4–12 MAE": 3.4361463123994347,
+        "13+ MAE": 44.39154041383606,
+        "Sparse MAE": 44.16773537646073
+      }
+    },
+    "Extra Trees log1p": {
+      "user_id": {
+        "MAE": 7.038412818869737,
+        "Median AE": 1.8654783291633779,
+        "RMSE": 30.347059957504666,
+        "1–3 MAE": 2.0097000366374997,
+        "4–12 MAE": 3.507991261399737,
+        "13+ MAE": 42.59180774116967,
+        "Sparse MAE": 39.63115397766627
+      },
+      "anime_id": {
+        "MAE": 7.272734261545353,
+        "Median AE": 1.8641594123075786,
+        "RMSE": 33.43042943413263,
+        "1–3 MAE": 1.860913888597302,
+        "4–12 MAE": 3.352854839593413,
+        "13+ MAE": 45.94161707401424,
+        "Sparse MAE": 39.05019804748893
+      }
+    },
+    "HistGB absolute": {
+      "user_id": {
+        "MAE": 6.919680532632776,
+        "Median AE": 1.9092347645783843,
+        "RMSE": 29.006471613868687,
+        "1–3 MAE": 2.055254476850365,
+        "4–12 MAE": 3.837090583756458,
+        "13+ MAE": 40.18880250979171,
+        "Sparse MAE": 53.8189371501625
+      },
+      "anime_id": {
+        "MAE": 6.975037547142613,
+        "Median AE": 1.8990063650545839,
+        "RMSE": 29.25144211903751,
+        "1–3 MAE": 2.0451517561370336,
+        "4–12 MAE": 3.8064285562183593,
+        "13+ MAE": 40.84224783934513,
+        "Sparse MAE": 57.05216348482583
+      }
+    },
+    "HistGB squared log1p": {
+      "user_id": {
+        "MAE": 7.001488264365856,
+        "Median AE": 1.8779432032957821,
+        "RMSE": 30.24149614280862,
+        "1–3 MAE": 1.9929917146251395,
+        "4–12 MAE": 3.53734617806316,
+        "13+ MAE": 42.2360686068948,
+        "Sparse MAE": 41.22150538464337
+      },
+      "anime_id": {
+        "MAE": 7.120569547635343,
+        "Median AE": 1.8705220214169973,
+        "RMSE": 30.954880687398084,
+        "1–3 MAE": 1.9588265061433172,
+        "4–12 MAE": 3.4647395985289475,
+        "13+ MAE": 43.72260306606185,
+        "Sparse MAE": 42.98130959074919
+      }
+    },
+    "HistGB absolute tuned": {
+      "user_id": {
+        "MAE": 6.931284544500939,
+        "Median AE": 1.896175187872331,
+        "RMSE": 29.64318782054402,
+        "1–3 MAE": 2.001078525874638,
+        "4–12 MAE": 3.7081399593886046,
+        "13+ MAE": 40.98415358782029,
+        "Sparse MAE": 47.61239197840801
+      },
+      "anime_id": {
+        "MAE": 6.974607399014291,
+        "Median AE": 1.8826791760849235,
+        "RMSE": 29.659106342035738,
+        "1–3 MAE": 2.009051176978226,
+        "4–12 MAE": 3.735949824488512,
+        "13+ MAE": 41.245985319256256,
+        "Sparse MAE": 54.976344188487275
+      }
+    },
+    "HistGB squared log1p tuned": {
+      "user_id": {
+        "MAE": 6.975194630830961,
+        "Median AE": 1.8779619608328373,
+        "RMSE": 30.26884556097958,
+        "1–3 MAE": 1.9786805491507293,
+        "4–12 MAE": 3.5075021311420365,
+        "13+ MAE": 42.16545333260017,
+        "Sparse MAE": 40.145601866391026
+      },
+      "anime_id": {
+        "MAE": 7.096456908281503,
+        "Median AE": 1.8764746498565126,
+        "RMSE": 30.72582650765944,
+        "1–3 MAE": 1.9727322107698082,
+        "4–12 MAE": 3.449779263496019,
+        "13+ MAE": 43.48892139552387,
+        "Sparse MAE": 49.301052392965126
+      }
+    }
+  },
+  "title_cv_missing_genres_mae": 7.136366283557728,
+  "candidates": {
+    "Dummy median": {
+      "estimator": "DummyRegressor",
+      "target": "raw",
+      "parameters": {
+        "constant": null,
+        "quantile": null,
+        "strategy": "median"
+      }
+    },
+    "Ridge raw": {
+      "estimator": "Ridge",
+      "target": "raw",
+      "parameters": {
+        "alpha": 10.0,
+        "copy_X": true,
+        "fit_intercept": true,
+        "max_iter": null,
+        "positive": false,
+        "random_state": null,
+        "solver": "auto",
+        "tol": 0.0001
+      }
+    },
+    "Ridge log1p": {
+      "estimator": "Ridge",
+      "target": "log1p",
+      "parameters": {
+        "alpha": 10.0,
+        "copy_X": true,
+        "fit_intercept": true,
+        "max_iter": null,
+        "positive": false,
+        "random_state": null,
+        "solver": "auto",
+        "tol": 0.0001
+      }
+    },
+    "Random Forest log1p": {
+      "estimator": "RandomForestRegressor",
+      "target": "log1p",
+      "parameters": {
+        "bootstrap": true,
+        "ccp_alpha": 0.0,
+        "criterion": "squared_error",
+        "max_depth": 14,
+        "max_features": 0.7,
+        "max_leaf_nodes": null,
+        "max_samples": null,
+        "min_impurity_decrease": 0.0,
+        "min_samples_leaf": 6,
+        "min_samples_split": 2,
+        "min_weight_fraction_leaf": 0.0,
+        "monotonic_cst": null,
+        "n_estimators": 64,
+        "n_jobs": 4,
+        "oob_score": false,
+        "random_state": 42,
+        "verbose": 0,
+        "warm_start": false
+      }
+    },
+    "Extra Trees log1p": {
+      "estimator": "ExtraTreesRegressor",
+      "target": "log1p",
+      "parameters": {
+        "bootstrap": false,
+        "ccp_alpha": 0.0,
+        "criterion": "squared_error",
+        "max_depth": 14,
+        "max_features": 0.7,
+        "max_leaf_nodes": null,
+        "max_samples": null,
+        "min_impurity_decrease": 0.0,
+        "min_samples_leaf": 6,
+        "min_samples_split": 2,
+        "min_weight_fraction_leaf": 0.0,
+        "monotonic_cst": null,
+        "n_estimators": 64,
+        "n_jobs": 4,
+        "oob_score": false,
+        "random_state": 42,
+        "verbose": 0,
+        "warm_start": false
+      }
+    },
+    "HistGB absolute": {
+      "estimator": "HistGradientBoostingRegressor",
+      "target": "raw",
+      "parameters": {
+        "categorical_features": "from_dtype",
+        "early_stopping": false,
+        "interaction_cst": null,
+        "l2_regularization": 0.0,
+        "learning_rate": 0.1,
+        "loss": "absolute_error",
+        "max_bins": 255,
+        "max_depth": null,
+        "max_features": 1.0,
+        "max_iter": 140,
+        "max_leaf_nodes": 31,
+        "min_samples_leaf": 20,
+        "monotonic_cst": null,
+        "n_iter_no_change": 10,
+        "quantile": null,
+        "random_state": 42,
+        "scoring": "loss",
+        "tol": 1e-07,
+        "validation_fraction": 0.1,
+        "verbose": 0,
+        "warm_start": false
+      }
+    },
+    "HistGB squared log1p": {
+      "estimator": "HistGradientBoostingRegressor",
+      "target": "log1p",
+      "parameters": {
+        "categorical_features": "from_dtype",
+        "early_stopping": false,
+        "interaction_cst": null,
+        "l2_regularization": 0.0,
+        "learning_rate": 0.1,
+        "loss": "squared_error",
+        "max_bins": 255,
+        "max_depth": null,
+        "max_features": 1.0,
+        "max_iter": 140,
+        "max_leaf_nodes": 31,
+        "min_samples_leaf": 20,
+        "monotonic_cst": null,
+        "n_iter_no_change": 10,
+        "quantile": null,
+        "random_state": 42,
+        "scoring": "loss",
+        "tol": 1e-07,
+        "validation_fraction": 0.1,
+        "verbose": 0,
+        "warm_start": false
+      }
+    },
+    "HistGB absolute tuned": {
+      "estimator": "HistGradientBoostingRegressor",
+      "target": "raw",
+      "parameters": {
+        "categorical_features": "from_dtype",
+        "early_stopping": false,
+        "interaction_cst": null,
+        "l2_regularization": 1.0,
+        "learning_rate": 0.05,
+        "loss": "absolute_error",
+        "max_bins": 255,
+        "max_depth": 4,
+        "max_features": 1.0,
+        "max_iter": 140,
+        "max_leaf_nodes": 15,
+        "min_samples_leaf": 20,
+        "monotonic_cst": null,
+        "n_iter_no_change": 10,
+        "quantile": null,
+        "random_state": 42,
+        "scoring": "loss",
+        "tol": 1e-07,
+        "validation_fraction": 0.1,
+        "verbose": 0,
+        "warm_start": false
+      }
+    },
+    "HistGB squared log1p tuned": {
+      "estimator": "HistGradientBoostingRegressor",
+      "target": "log1p",
+      "parameters": {
+        "categorical_features": "from_dtype",
+        "early_stopping": false,
+        "interaction_cst": null,
+        "l2_regularization": 0.5,
+        "learning_rate": 0.06,
+        "loss": "squared_error",
+        "max_bins": 255,
+        "max_depth": 6,
+        "max_features": 1.0,
+        "max_iter": 140,
+        "max_leaf_nodes": 31,
+        "min_samples_leaf": 30,
+        "monotonic_cst": null,
+        "n_iter_no_change": 10,
+        "quantile": null,
+        "random_state": 42,
+        "scoring": "loss",
+        "tol": 1e-07,
+        "validation_fraction": 0.1,
+        "verbose": 0,
+        "warm_start": false
+      }
+    }
+  }
+}
