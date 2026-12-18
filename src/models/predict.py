@@ -18,6 +18,7 @@ MODEL_METRIC_FIELDS = ("model_name", "mae", "median_ae")
 LENGTH_LIMITS = (13, 26, 60)
 MIN_TITLE_VIEWERS = 15
 LONG_SERIES_LENGTH = 100
+_LFS_POINTER_HEADER = b"version https://git-lfs.github.com/spec/v1"
 LOGGER = logging.getLogger(__name__)
 _HISTORY_LOCK = Lock()
 
@@ -29,8 +30,16 @@ def get_model_metadata() -> dict:
 
 @cache
 def _load_pipeline():
+    with (ROOT / "models/drop_predictor.joblib").open("rb") as model_file:
+        if model_file.read(len(_LFS_POINTER_HEADER)) == _LFS_POINTER_HEADER:
+            raise RuntimeError(
+                "models/drop_predictor.joblib is an unpulled Git LFS pointer. "
+                "Run 'git lfs pull' in the original checkout, download a newer copy with the model included, "
+                "or rebuild it with 'python -m src.data.prepare' followed by 'python -m src.models.train'."
+            )
+        model_file.seek(0)
+        pipeline = joblib.load(model_file)
     columns = tuple(get_model_metadata()["feature_columns"])
-    pipeline = joblib.load(ROOT / "models/drop_predictor.joblib")
     if columns != FEATURE_COLUMNS or tuple(pipeline.feature_names_in_) != columns:
         raise ValueError("The deployed model, metadata, and feature builder use different schemas.")
     return pipeline

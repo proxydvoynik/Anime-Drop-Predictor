@@ -8,14 +8,13 @@ Flask (`api.py`) serves a three-column dashboard built with plain HTML, CSS, and
 
 ## Run it locally
 
-Install Python 3.14 and Git LFS. From the repo root, run `git lfs install` and `git lfs pull` to download `models/drop_predictor.joblib`. The requirements pin scikit-learn to `1.9.0`, the version we used to train the model.
+You'll need Python 3.14. From the repo root, create a virtual environment and install the requirements. They pin scikit-learn to `1.9.0`, the version we used to train the model.
 
 **PowerShell**
 
 ```powershell
 py -3.14 -m venv venv
 & '.\venv\Scripts\python.exe' -m pip install -r requirements.txt
-& '.\venv\Scripts\python.exe' api.py
 ```
 
 **Bash**
@@ -24,17 +23,36 @@ py -3.14 -m venv venv
 python3.14 -m venv venv
 source venv/bin/activate
 python -m pip install -r requirements.txt
+```
+
+On PowerShell, use `& '.\venv\Scripts\python.exe'` wherever the commands below say `python`.
+
+### Option 1: Use the pre-trained model
+
+The repo includes `models/drop_predictor.joblib`. For the histogram and offline archive search, download the two [raw CSVs](#where-the-data-comes-from) into `data/raw/`, then run:
+
+```bash
+python -m src.data.prepare
 python api.py
 ```
 
-Open [http://127.0.0.1:5000](http://127.0.0.1:5000). The downloaded model works without the CSVs, which Git ignores. Add these files for the full experience:
+Preparation builds `data/processed/training_v2.csv` for the histogram and `data/processed/cleaned_anime.csv` for offline archive search. The histogram uses title history when at least 15 viewers qualify, then falls back to a similar-length group or an all-length group. For a quick try, you can run `python api.py` directly and make predictions without the histogram or offline archive.
 
-- `data/processed/training_v2.csv` powers the drop histogram. The app uses title history when at least 15 viewers qualify, then falls back to a similar-length group or an all-length group. The preparation command below builds this file.
-- `data/processed/cleaned_anime.csv` powers offline archive search. It's a separate catalog that the preparation command does not build.
+### Option 2: Build the model yourself
+
+Download the same two raw CSVs into `data/raw/`. Prepare both processed CSVs, train and save a new `models/drop_predictor.joblib`, then start the app:
+
+```bash
+python -m src.data.prepare
+python -m src.models.train
+python api.py
+```
+
+With either option, open [http://127.0.0.1:5000](http://127.0.0.1:5000).
 
 ## Where the data comes from
 
-Put both raw files in `data/raw/` before retraining.
+Git ignores the raw and processed CSVs. Put both raw files in `data/raw/` before running preparation.
 
 | File | Where to get it |
 | --- | --- |
@@ -101,18 +119,16 @@ response.raise_for_status()
 print(response.json()["predicted_drop_episode"])
 ```
 
-## Rebuild and test
+## Ablation and tests
 
-With both raw CSVs in place, run these from the repo root in the virtual environment. On PowerShell, you can use `& '.\venv\Scripts\python.exe'` in place of `python`.
+With both processed CSVs and the model in place, run these from the repo root in the virtual environment:
 
 ```bash
-python -m src.data.prepare
-python -m src.models.train
 python -m src.models.train --ablation
 python -m pytest tests/
 ```
 
-Preparation writes the training CSV and the cohort audit with input hashes. Training compares the models and saves the winner. The optional ablation command checks that it can reproduce the saved benchmark before trying the extra features. The full test suite uses both processed CSVs and the trained model.
+The optional ablation command checks that it can reproduce the saved benchmark before trying the extra features.
 
 ## Where it struggles
 

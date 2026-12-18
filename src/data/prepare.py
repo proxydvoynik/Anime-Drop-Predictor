@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 ANIME_SOURCE = ROOT / "data/raw/anime_2020_corrected.csv"
 HISTORY_SOURCE = ROOT / "data/raw/animelist.csv"
 TRAINING_PATH = ROOT / "data/processed/training_v2.csv"
+CLEANED_CATALOG_PATH = ROOT / "data/processed/cleaned_anime.csv"
 COHORT_PATH = ROOT / "data/audit/training_v2_cohort.json"
 QUARANTINE_PATH = ROOT / "data/audit/training_v2_quarantine.csv"
 GROUP_COLUMNS = ("user_id", "anime_id")
@@ -217,6 +218,41 @@ def _load_catalog():
     return catalog.drop(columns=["Aired", "Premiered"])
 
 
+def build_search_catalog(source):
+    """Rebuild the offline search catalog using its original filters and schema."""
+    catalog = pd.read_csv(source).rename(columns={
+        "MAL_ID": "anime_id", "Name": "name", "Score": "score", "Genres": "genres",
+        "Type": "type", "Episodes": "episodes", "Members": "members",
+        "Completed": "completed", "Dropped": "dropped", "Rating": "rating",
+    }).drop_duplicates("anime_id")
+
+    catalog["score"] = pd.to_numeric(catalog["score"], errors="coerce")
+    catalog["episodes"] = pd.to_numeric(catalog["episodes"], errors="coerce").fillna(1).astype(int)
+    for column in ("members", "completed", "dropped"):
+        catalog[column] = pd.to_numeric(catalog[column], errors="coerce").fillna(0).astype(int)
+
+    # Archive search also includes multi-episode specials and web releases.
+    catalog = catalog.loc[~catalog["type"].isin(["Movie", "OVA"]) & catalog["episodes"].gt(1)].copy()
+    for column in ("genres", "type"):
+        catalog[column] = catalog[column].fillna("Unknown")
+    catalog["rating"] = catalog["rating"].fillna("Unknown").str.split(" - ", n=1).str[0].str.strip()
+
+    airing = catalog["Aired"]
+    catalog["airing_status"] = np.where(airing.str.contains("?", regex=False, na=False), "ongoing", "completed")
+    catalog["release_year"] = pd.to_numeric(airing.str.extract(r"\b((?:19|20)\d{2})\b", expand=False))
+
+    primary_studios = catalog["Studios"].fillna("Unknown").str.split(",", n=1).str[0].str.strip()
+    top_studios = primary_studios.value_counts().head(20).index
+    catalog["studio"] = primary_studios.where(primary_studios.isin(top_studios) | primary_studios.eq("Unknown"), "Other")
+
+    return catalog[[
+        "anime_id", "name", "score", "genres", "type", "episodes",
+        "members", "completed", "dropped", "release_year", "studio", "rating",
+        "Duration", "Source", "Favorites", "Plan to Watch", "Premiered", "Aired", "airing_status",
+        *[f"Score-{rating}" for rating in range(10, 0, -1)],
+    ]]
+
+
 def prepare_dataset():
     catalog = _load_catalog()
     interactions = pd.read_csv(HISTORY_SOURCE, usecols=[*GROUP_COLUMNS, "watching_status", "watched_episodes"])
@@ -275,9 +311,11 @@ def sha256_file(path):
 
 def main():
     dataset, quarantine, counts = prepare_dataset()
+    search_catalog = build_search_catalog(ANIME_SOURCE)
     TRAINING_PATH.parent.mkdir(parents=True, exist_ok=True)
     COHORT_PATH.parent.mkdir(parents=True, exist_ok=True)
     dataset.to_csv(TRAINING_PATH, index=False)
+    search_catalog.to_csv(CLEANED_CATALOG_PATH, index=False)
     quarantine.to_csv(QUARANTINE_PATH, index=False)
     cohort = {
         "counts": counts,
@@ -293,6 +331,7 @@ def main():
     print(f"Schema: {len(FEATURE_COLUMNS)} model features, {len(GROUP_COLUMNS)} split keys, 1 target.")
     print(f"Columns: {', '.join(dataset.columns)}")
     print(f"Training file: {TRAINING_PATH.relative_to(ROOT)}")
+    print(f"Search catalog: {CLEANED_CATALOG_PATH.relative_to(ROOT)} ({len(search_catalog):,} titles)")
     print(f"Quarantine file: {QUARANTINE_PATH.relative_to(ROOT)}")
 
 

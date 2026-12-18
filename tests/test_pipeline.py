@@ -7,9 +7,64 @@ import pytest
 
 from src.data.prepare import (
     FEATURE_COLUMNS, GROUP_COLUMNS, ROOT, TARGET, TRAINING_PATH,
-    build_feature_row, build_user_profile, leave_one_out_profiles,
+    build_feature_row, build_search_catalog, build_user_profile, leave_one_out_profiles,
 )
-from src.models.predict import predict_drop_episode
+from src.models.predict import _load_pipeline, predict_drop_episode
+
+
+def test_search_catalog_preserves_archive_filters_and_schema(tmp_path):
+    raw_path = tmp_path / "anime_2020_corrected.csv"
+    tv_show = {
+        "MAL_ID": 1, "Name": "TV Show", "Type": "TV", "Episodes": 12, "Score": "Unknown",
+        "Genres": "Action, Drama", "Members": 100, "Completed": "Unknown", "Dropped": 3,
+        "Aired": "Apr 3, 1998 to ?", "Premiered": "Spring 1998", "Studios": "Sunrise, Bones",
+        "Rating": "PG-13 - Teens 13 or older", "Duration": "24 min. per ep.", "Source": "Original",
+        "Favorites": 4, "Plan to Watch": 20, **{f"Score-{rating}": "Unknown" for rating in range(1, 11)},
+    }
+    pd.DataFrame([
+        tv_show,
+        {**tv_show, "Name": "Duplicate"},
+        {**tv_show, "MAL_ID": 2, "Type": "Movie"},
+        {**tv_show, "MAL_ID": 3, "Type": "OVA"},
+        {**tv_show, "MAL_ID": 4, "Episodes": 1},
+        {**tv_show, "MAL_ID": 5, "Type": "ONA", "Aired": "Unknown"},
+    ]).to_csv(raw_path, index=False)
+
+    output = tmp_path / "cleaned_anime.csv"
+    build_search_catalog(raw_path).to_csv(output, index=False)
+    catalog = pd.read_csv(output)
+
+    assert catalog.columns.tolist() == [
+        "anime_id", "name", "score", "genres", "type", "episodes", "members", "completed", "dropped",
+        "release_year", "studio", "rating", "Duration", "Source", "Favorites", "Plan to Watch",
+        "Premiered", "Aired", "airing_status",
+        "Score-10", "Score-9", "Score-8", "Score-7", "Score-6",
+        "Score-5", "Score-4", "Score-3", "Score-2", "Score-1",
+    ]
+    assert catalog["anime_id"].tolist() == [1, 5]
+    row = catalog.iloc[0]
+    assert (row["name"], row["episodes"], row["members"], row["Plan to Watch"]) == ("TV Show", 12, 100, 20)
+    assert (row["completed"], row["release_year"], row["studio"], row["rating"]) == (0, 1998, "Sunrise", "PG-13")
+    assert catalog["score"].isna().all()
+    assert catalog["airing_status"].tolist() == ["ongoing", "completed"]
+
+
+def test_model_loader_rejects_git_lfs_pointer(tmp_path, monkeypatch):
+    model_path = tmp_path / "models" / "drop_predictor.joblib"
+    model_path.parent.mkdir()
+    model_path.write_bytes(
+        b"version https://git-lfs.github.com/spec/v1\n" + b"oid sha256:" + b"0" * 64 + b"\nsize 510213\n"
+    )
+    monkeypatch.setattr("src.models.predict.ROOT", tmp_path)
+    _load_pipeline.cache_clear()
+
+    with patch("src.models.predict.joblib.load") as load:
+        with pytest.raises(RuntimeError, match="unpulled Git LFS pointer") as error:
+            _load_pipeline()
+    assert "git lfs pull" in str(error.value)
+    assert "python -m src.data.prepare" in str(error.value)
+    assert "python -m src.models.train" in str(error.value)
+    load.assert_not_called()
 
 
 def test_training_targets_are_within_series_bounds():
